@@ -141,6 +141,82 @@ int mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
   return 0;
 }
 
+// Recursively free a kernel page table without freeing the physical pages
+// referenced by its leaf mappings.
+static void freewalk_kernel(pagetable_t pagetable) {
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if ((pte & PTE_V) && (pte & (PTE_R | PTE_W | PTE_X)) == 0) {
+      freewalk_kernel((pagetable_t)PTE2PA(pte));
+    }
+    if (pte & PTE_V) pagetable[i] = 0;
+  }
+  kfree((void *)pagetable);
+}
+
+// Create a kernel page table for one process.  CLINT is intentionally left
+// out: it is only accessed in machine mode and omitting it avoids sharing a
+// low-address page-table entry with user memory.
+pagetable_t proc_kpagetable(void) {
+  pagetable_t pagetable = (pagetable_t)kalloc();
+  if (pagetable == 0) return 0;
+  memset(pagetable, 0, PGSIZE);
+
+  if (mappages(pagetable, UART0, PGSIZE, UART0, PTE_R | PTE_W) < 0) goto bad;
+  if (mappages(pagetable, VIRTIO0, PGSIZE, VIRTIO0, PTE_R | PTE_W) < 0) goto bad;
+  if (mappages(pagetable, PLIC, 0x400000, PLIC, PTE_R | PTE_W) < 0) goto bad;
+  if (mappages(pagetable, KERNBASE, (uint64)etext - KERNBASE, KERNBASE,
+               PTE_R | PTE_X) < 0)
+    goto bad;
+  if (mappages(pagetable, (uint64)etext, PHYSTOP - (uint64)etext,
+               (uint64)etext, PTE_R | PTE_W) < 0)
+    goto bad;
+  if (mappages(pagetable, TRAMPOLINE, PGSIZE, (uint64)trampoline,
+               PTE_R | PTE_X) < 0)
+    goto bad;
+
+  return pagetable;
+
+bad:
+  freewalk_kernel(pagetable);
+  return 0;
+}
+
+void proc_free_kernel_pagetable(pagetable_t pagetable) {
+  if (pagetable) freewalk_kernel(pagetable);
+}
+
+static void vmprint_walk(pagetable_t pagetable, int level, uint64 prefix) {
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+    if ((pte & PTE_V) == 0) continue;
+
+    printf("||");
+    for (int j = 0; j < level; j++) printf("   ||");
+
+    if ((pte & (PTE_R | PTE_W | PTE_X)) == 0) {
+      printf("idx: %d: pa: %p, flags: ----\n", i, PTE2PA(pte));
+      vmprint_walk((pagetable_t)PTE2PA(pte), level + 1,
+                   (prefix << 9) | i);
+    } else {
+      char flags[5];
+      flags[0] = (pte & PTE_R) ? 'r' : '-';
+      flags[1] = (pte & PTE_W) ? 'w' : '-';
+      flags[2] = (pte & PTE_X) ? 'x' : '-';
+      flags[3] = (pte & PTE_U) ? 'u' : '-';
+      flags[4] = 0;
+      uint64 va = ((prefix << 9) | i) << PGSHIFT;
+      printf("idx: %d: va: %p -> pa: %p, flags: %s\n", i, va,
+             PTE2PA(pte), flags);
+    }
+  }
+}
+
+void vmprint(pagetable_t pagetable) {
+  printf("page table %p\n", pagetable);
+  vmprint_walk(pagetable, 0, 0);
+}
+
 // Remove npages of mappings starting from va. va must be
 // page-aligned. The mappings must exist.
 // Optionally free the physical memory.
