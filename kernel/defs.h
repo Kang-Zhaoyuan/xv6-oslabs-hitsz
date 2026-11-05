@@ -99,6 +99,7 @@ struct proc*    myproc();
 void            procinit(void);
 pagetable_t     proc_kpagetable(void);
 void            proc_free_kernel_pagetable(pagetable_t);
+void            sync_pagetable(pagetable_t, pagetable_t);
 void            scheduler(void) __attribute__((noreturn));
 void            sched(void);
 void            setproc(struct proc*);
@@ -182,6 +183,8 @@ void            vmprint(pagetable_t);
 int             copyout(pagetable_t, uint64, char *, uint64);
 int             copyin(pagetable_t, char *, uint64, uint64);
 int             copyinstr(pagetable_t, char *, uint64, uint64);
+int             copyin_new(pagetable_t, char *, uint64, uint64);
+int             copyinstr_new(pagetable_t, char *, uint64, uint64);
 int             test_pagetable();
 
 // plic.c

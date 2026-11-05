@@ -205,6 +205,7 @@ void userinit(void) {
   // and data into it.
   uvminit(p->pagetable, initcode, sizeof(initcode));
   p->sz = PGSIZE;
+  sync_pagetable(p->kpagetable, p->pagetable);
 
   // prepare for the very first "return" from kernel to user.
   p->trapframe->epc = 0;      // user program counter
@@ -226,6 +227,7 @@ int growproc(int n) {
 
   sz = p->sz;
   if (n > 0) {
+    if (sz + n >= PLIC) return -1;
     if ((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
     }
@@ -233,6 +235,7 @@ int growproc(int n) {
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
   p->sz = sz;
+  sync_pagetable(p->kpagetable, p->pagetable);
   return 0;
 }
 
@@ -255,6 +258,7 @@ int fork(void) {
     return -1;
   }
   np->sz = p->sz;
+  sync_pagetable(np->kpagetable, np->pagetable);
 
   np->parent = p;
 
