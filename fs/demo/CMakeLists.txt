@@ -8,11 +8,13 @@ set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake" ${CMAKE_MODULE_PATH})
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS 1)
 
+add_library(lab5_ddriver STATIC ../../driver/user_ddriver/ddriver.c)
+target_include_directories(lab5_ddriver PRIVATE ../../driver/user_ddriver)
 find_package(FUSE REQUIRED)
 include_directories(${FUSE_INCLUDE_DIR} ./include)
 aux_source_directory(./src DIR_SRCS)
 add_executable(demo ${DIR_SRCS})
-target_link_libraries(demo ${FUSE_LIBRARIES} $ENV{HOME}/lib/libddriver.a)
+target_link_libraries(demo ${FUSE_LIBRARIES} lab5_ddriver)
 
 
 message("FUSE_INCLUDE_DIR ${FUSE_INCLUDE_DIR}")

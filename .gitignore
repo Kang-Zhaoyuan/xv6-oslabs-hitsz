@@ -1,0 +1,10 @@
+**/build/
+**/__pycache__/
+*.pyc
+*.o
+*.a
+fs/newfs/tests/mnt/
+fs/newfs/tests/.lab5-test-*/
+fs/demo/tests/test_mnt/
+fs/demo/tests/disk2
+commit*.patch
