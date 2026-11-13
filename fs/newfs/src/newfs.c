@@ -53,14 +53,15 @@ int newfs_mknod(const char *path, mode_t mode, dev_t dev) {
 int newfs_utimens(const char *path, const struct timespec tv[2]) {
     (void)tv; struct newfs_inode *node; return newfs_lookup(path, &node);
 }
-int newfs_read(const char *path, char *buf, size_t size, off_t offset, struct fuse_file_info *fi) {
-    (void)path; (void)buf; (void)size; (void)offset; (void)fi; return -ENOSYS;
-}
 static struct fuse_operations operations = {
     .init = newfs_init, .destroy = newfs_destroy,
     .getattr = newfs_getattr, .readdir = newfs_readdir,
     .mkdir = newfs_mkdir, .mknod = newfs_mknod,
-    .utimens = newfs_utimens, .read = newfs_read
+    .utimens = newfs_utimens, .read = newfs_read, .write = newfs_write,
+    .truncate = newfs_truncate, .unlink = newfs_unlink, .rmdir = newfs_rmdir,
+    .rename = newfs_rename, .link = newfs_link, .open = newfs_open,
+    .opendir = newfs_opendir, .access = newfs_access, .release = newfs_release,
+    .fsync = newfs_fsync, .chmod = newfs_chmod, .chown = newfs_chown
 };
 int main(int argc, char **argv) {
     struct fuse_args args = FUSE_ARGS_INIT(argc, argv);
@@ -73,6 +74,9 @@ int main(int argc, char **argv) {
         fprintf(stderr, "newfs: mount failed: %s\n", strerror(-ret));
         if (super.fd >= 0) ddriver_close(super.fd);
         fuse_opt_free_args(&args); free(newfs_options.device); return 1;
+    }
+    if ((ret = bonus_register(&operations)) < 0) {
+        newfs_umount(); fuse_opt_free_args(&args); free(newfs_options.device); return 1;
     }
     ret = fuse_main(args.argc, args.argv, &operations, NULL);
     newfs_umount();

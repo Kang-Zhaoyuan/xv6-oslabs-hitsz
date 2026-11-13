@@ -54,22 +54,86 @@ static void free_block(uint32_t physical) {
     free(super.blocks[physical]);
     super.blocks[physical] = NULL;
 }
-/* The base version uses six direct pointers. */
-static int map_block(struct newfs_inode *node, uint32_t index, int create, uint32_t *out) {
-    if (index >= NEWFS_MAX_BLOCKS) return -EFBIG;
-    uint32_t *slot = &node->disk.direct[index];
-    if (!*slot && create) {
+
+/* Direct + single + double indirect addressing; metadata blocks are allocated lazily. */
+static int pointer_table(uint32_t *slot, int create, struct newfs_block **out) {
+    if (!*slot) {
+        if (!create) { *out = NULL; return 0; }
         int ret = alloc_block(slot);
         if (ret < 0) return ret;
+    }
+    return block(*slot, out);
+}
+static int map_block(struct newfs_inode *node, uint32_t index, int create, uint32_t *out) {
+    if (index >= NEWFS_MAX_BLOCKS) return -EFBIG;
+    uint32_t *slot;
+    struct newfs_block *first = NULL, *second = NULL;
+    int ret;
+    if (index < NEWFS_DIRECT) slot = &node->disk.direct[index];
+    else if ((index -= NEWFS_DIRECT) < NEWFS_PTRS) {
+        ret = pointer_table(&node->disk.indirect, create, &first);
+        if (ret < 0) return ret;
+        if (!first) { *out = 0; return 0; }
+        slot = &((uint32_t *)first->data)[index];
+    } else {
+        index -= NEWFS_PTRS;
+        ret = pointer_table(&node->disk.double_indirect, create, &first);
+        if (ret < 0) return ret;
+        if (!first) { *out = 0; return 0; }
+        ret = pointer_table(&((uint32_t *)first->data)[index/NEWFS_PTRS], create, &second);
+        if (ret < 0) return ret;
+        if (create) first->dirty = 1;
+        if (!second) { *out = 0; return 0; }
+        slot = &((uint32_t *)second->data)[index%NEWFS_PTRS];
+    }
+    if (!*slot && create) {
+        ret = alloc_block(slot);
+        if (ret < 0) return ret;
+        if (first) first->dirty = 1;
+        if (second) second->dirty = 1;
         node->dirty = 1;
     }
     *out = *slot;
     return 0;
 }
-static void unmap_block(struct newfs_inode *node, uint32_t index) {
-    free_block(node->disk.direct[index]);
-    node->disk.direct[index] = 0;
+static int empty_table(struct newfs_block *b) {
+    uint32_t *entries = (uint32_t *)b->data;
+    for (uint32_t i = 0; i < NEWFS_PTRS; i++) if (entries[i]) return 0;
+    return 1;
+}
+/* Prune empty metadata tables, including allocations left by a failed expansion. */
+static void prune_tables(struct newfs_inode *node) {
+    struct newfs_block *b;
+    if (node->disk.indirect && !block(node->disk.indirect, &b) && empty_table(b)) {
+        free_block(node->disk.indirect); node->disk.indirect = 0;
+    }
+    if (node->disk.double_indirect && !block(node->disk.double_indirect, &b)) {
+        uint32_t *slots = (uint32_t *)b->data;
+        for (uint32_t i = 0; i < NEWFS_PTRS; i++) {
+            struct newfs_block *child;
+            if (slots[i] && !block(slots[i], &child) && empty_table(child)) {
+                free_block(slots[i]); slots[i] = 0; b->dirty = 1;
+            }
+        }
+        if (empty_table(b)) { free_block(node->disk.double_indirect); node->disk.double_indirect = 0; }
+    }
     node->dirty = 1;
+}
+static void unmap_block(struct newfs_inode *node, uint32_t index) {
+    uint32_t *slot;
+    struct newfs_block *b;
+    if (index < NEWFS_DIRECT) slot = &node->disk.direct[index];
+    else if ((index -= NEWFS_DIRECT) < NEWFS_PTRS) {
+        if (!node->disk.indirect || block(node->disk.indirect, &b) < 0) return;
+        slot = &((uint32_t *)b->data)[index]; b->dirty = 1;
+    } else {
+        index -= NEWFS_PTRS;
+        if (!node->disk.double_indirect || block(node->disk.double_indirect, &b) < 0) return;
+        uint32_t number = ((uint32_t *)b->data)[index/NEWFS_PTRS];
+        if (!number || block(number, &b) < 0) return;
+        slot = &((uint32_t *)b->data)[index%NEWFS_PTRS]; b->dirty = 1;
+    }
+    free_block(*slot); *slot = 0; node->dirty = 1;
 }
 int newfs_io(struct newfs_inode *node, void *buffer, size_t size, uint32_t offset, int write) {
     size_t done = 0;
@@ -103,6 +167,7 @@ int newfs_resize(struct newfs_inode *node, uint32_t size) {
             int ret = map_block(node, n, 1, &physical);
             if (ret < 0) {
                 while (n > old_count) unmap_block(node, --n);
+                prune_tables(node);
                 return ret;
             }
         }
@@ -120,6 +185,7 @@ int newfs_resize(struct newfs_inode *node, uint32_t size) {
             }
         }
     }
+    prune_tables(node);
     node->disk.size = size;
     node->dirty = 1;
     return 0;
@@ -265,8 +331,9 @@ int newfs_sync(void) {
             b->dirty = 0;
         }
     }
-    if ((ret = disk_io(super.disk.inode_map, super.inode_map, 1)) < 0 ||
-        (ret = disk_io(super.disk.data_map, super.data_map, 1)) < 0) return ret;
+    if ((ret = disk_io(super.disk.inode_map, super.inode_map, 1)) < 0) return ret;
+    for (uint32_t i = 0; i < NEWFS_MAP_BLOCKS; i++)
+        if ((ret = disk_io(super.disk.data_map+i, super.data_map+i*NEWFS_BSIZE, 1)) < 0) return ret;
     unsigned char sb[NEWFS_BSIZE] = {0};
     memcpy(sb, &super.disk, sizeof(super.disk));
     if ((ret = disk_io(0, sb, 1)) < 0) return ret;
@@ -290,7 +357,7 @@ int newfs_mount(void) {
     int bytes = 0, io = 0;
     ddriver_ioctl(super.fd, IOC_REQ_DEVICE_SIZE, &bytes);
     ddriver_ioctl(super.fd, IOC_REQ_DEVICE_IO_SZ, &io);
-    if (io != 512 || bytes/NEWFS_BSIZE <= NEWFS_DATA_START || bytes/NEWFS_BSIZE > 8192) return -EINVAL;
+    if (io != 512 || bytes/NEWFS_BSIZE <= NEWFS_DATA_START || bytes/NEWFS_BSIZE > NEWFS_BSIZE*NEWFS_MAP_BLOCKS*8) return -EINVAL;
     super.disk.total_blocks = bytes/NEWFS_BSIZE;
     unsigned char sb[NEWFS_BSIZE];
     int ret = disk_io(0, sb, 0);
@@ -307,7 +374,9 @@ int newfs_mount(void) {
     if (!super.blocks) return -ENOMEM;
     if (saved.magic == NEWFS_MAGIC) {
         if ((ret = disk_io(1, super.inode_map, 0)) < 0 ||
-            (ret = disk_io(2, super.data_map, 0)) < 0) return ret;
+            0) return ret;
+        for (uint32_t i = 0; i < NEWFS_MAP_BLOCKS; i++)
+            if ((ret = disk_io(2+i, super.data_map+i*NEWFS_BSIZE, 0)) < 0) return ret;
         struct newfs_inode *root;
         return newfs_load(0, &root);
     }

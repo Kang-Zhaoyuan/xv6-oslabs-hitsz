@@ -44,7 +44,9 @@ extern int errno;
 #define DRIVER_DESC     "A Fake disk driver in user space"
 #define DRIVER_VERSION  "0.1.0"
 
+#ifndef CONFIG_DISK_SZ
 #define CONFIG_DISK_SZ  (4 * 1024 * 1024)
+#endif
 #define CONFIG_BLOCK_SZ (512)
 /******************************************************************************
 * SECTION: Macro Functions 

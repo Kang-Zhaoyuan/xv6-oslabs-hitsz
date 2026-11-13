@@ -44,4 +44,9 @@ int newfs_link(const char *, const char *);
 int newfs_open(const char *, struct fuse_file_info *);
 int newfs_opendir(const char *, struct fuse_file_info *);
 int newfs_access(const char *, int);
+int newfs_release(const char *, struct fuse_file_info *);
+int newfs_fsync(const char *, int, struct fuse_file_info *);
+int newfs_chmod(const char *, mode_t);
+int newfs_chown(const char *, uid_t, gid_t);
+int newfs_node_for_io(const char *, struct fuse_file_info *, struct newfs_inode **);
 #endif

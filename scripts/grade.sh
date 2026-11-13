@@ -42,5 +42,10 @@ rm -f "$HOME/ddriver" "$HOME/ddriver.log"
 if [[ "$variant" != base ]]; then
     bash fs/newfs/tests/test.sh all
     python3 scripts/test_edges.py
+    model_python=${LAB5_MODEL_PYTHON:-python3}
+    if [[ -z "${LAB5_MODEL_PYTHON:-}" && -x /opt/lab5-python/bin/python ]]; then
+        model_python=/opt/lab5-python/bin/python
+    fi
+    "$model_python" scripts/test_model.py
 fi
 echo "PASS make grade ($variant)"
