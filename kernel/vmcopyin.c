@@ -29,6 +29,7 @@ int copyin_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len) {
   struct proc *p = myproc();
 
   if (srcva >= p->sz || srcva + len >= p->sz || srcva + len < srcva) return -1;
+  // scrva + len < srcva is to check for overflow, since srcva + len may overflow and become smaller than srcva.
   memmove((void *)dst, (void *)srcva, len);
   stats.ncopyin++;  // XXX lock
   return 0;
@@ -41,7 +42,7 @@ int copyin_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len) {
 int copyinstr_new(pagetable_t pagetable, char *dst, uint64 srcva, uint64 max) {
   struct proc *p = myproc();
   char *s = (char *)srcva;
-
+  // 直接在指针层面操作，快速，避免了多次调用walk()和copyin()，提高了性能。
   stats.ncopyinstr++;  // XXX lock
   for (int i = 0; i < max && srcva + i < p->sz; i++) {
     dst[i] = s[i];

@@ -138,6 +138,8 @@ found:
 static void freeproc(struct proc *p) {
   if (p->trapframe) kfree((void *)p->trapframe);
   p->trapframe = 0;
+  // p->trapframe is a physical page, so kfree() must be used instead of freewalk().
+  // we free physical pages first to avoid use-after-free, since the caller may have a pointer to this page table.
   if (p->kpagetable) proc_free_kernel_pagetable(p->kpagetable);
   p->kpagetable = 0;
   if (p->pagetable) proc_freepagetable(p->pagetable, p->sz);
