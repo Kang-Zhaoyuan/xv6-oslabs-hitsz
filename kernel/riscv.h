@@ -366,3 +366,7 @@ sfence_vma()
 
 typedef uint64 pte_t;
 typedef uint64 *pagetable_t; // 512 PTEs
+// pte_t is actually a 64-bit value, 
+// while pagetable_t is a pointer 
+// to an array of 512 pte_t's.  A page table
+// pagetable_t is actually pte_t* 

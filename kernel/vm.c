@@ -78,6 +78,8 @@ pte_t *walk(pagetable_t pagetable, uint64 va, int alloc) {
     }
   }
   return &pagetable[PX(0, va)];
+  // PX stands for as follows: 
+  // "#define PX(level, va) ((((uint64) (va)) >> PXSHIFT(level)) & PXMASK)"
 }
 
 // Look up a virtual address, return the physical address,
@@ -212,6 +214,8 @@ void sync_pagetable(pagetable_t kpagetable, pagetable_t upagetable) {
 }
 
 static void vmprint_walk(pagetable_t pagetable, int level, uint64 prefix) {
+  // level means the depth of the page table, starting from 0 for the root level.
+  // prefix is the initial va, @ the beginning of the page table, which is 0 for the root level.
   for (int i = 0; i < 512; i++) {
     pte_t pte = pagetable[i];
     if ((pte & PTE_V) == 0) continue;
