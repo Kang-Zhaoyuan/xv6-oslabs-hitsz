@@ -129,7 +129,7 @@ uint64 kvmpa(uint64 va) {
 int mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm) {
   uint64 a, last;
   pte_t *pte;
-
+  // 铺路搭桥，建立虚拟地址到物理地址的映射关系
   a = PGROUNDDOWN(va);
   last = PGROUNDDOWN(va + size - 1);
   for (;;) {
@@ -154,6 +154,9 @@ static void freewalk_kernel(pagetable_t pagetable) {
     if (pte & PTE_V) pagetable[i] = 0;
   }
   kfree((void *)pagetable);
+  // kfree here to avoid use-after-free, since the caller 
+  // may have a pointer to this page table.
+  // 自顶向下遍历，自底向上回收
 }
 
 // Create a kernel page table for one process.  CLINT is intentionally left
@@ -207,10 +210,12 @@ void sync_pagetable(pagetable_t kpagetable, pagetable_t upagetable) {
   pagetable_t klevel1 = (pagetable_t)PTE2PA(*kpte);
   pagetable_t ulevel1 = 0;
   pte_t upte = upagetable[PX(2, 0)];
-  if (upte & PTE_V) ulevel1 = (pagetable_t)PTE2PA(upte);
+  if (upte & PTE_V) ulevel1 = (pagetable_t)PTE2PA(upte); 
+  // no point, 因为不会修改用户页表本身
 
-  for (int i = 0; i < PX(1, PLIC); i++)
+  for (int i = 0; i < PX(1, PLIC)/*96*/; i++)
     klevel1[i] = ulevel1 ? ulevel1[i] : 0;
+    // PLIC is "Platform-Level Interrupt Controller"
 }
 
 static void vmprint_walk(pagetable_t pagetable, int level, uint64 prefix) {
@@ -422,7 +427,8 @@ int copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len) {
 // Return 0 on success, -1 on error.
 int copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len) {
   uint64 sstatus = r_sstatus();
-  w_sstatus(sstatus | SSTATUS_SUM);
+  w_sstatus(sstatus | SSTATUS_SUM); 
+  // SUM is supervisor User Memory access, which allows the kernel to access user memory.
   int ret = copyin_new(pagetable, dst, srcva, len);
   w_sstatus(sstatus);
   return ret;

@@ -35,11 +35,12 @@ void procinit(void) {
     char *pa = kalloc();
     if (pa == 0) panic("kalloc");
     uint64 va = KSTACK((int)(p - proc));
+    // #define KSTACK(p) (TRAMPOLINE - ((p)+1)*2*PGSIZE)
     kvmmap(va, (uint64)pa, PGSIZE, PTE_R | PTE_W);
     p->kstack = va;
     p->kstack_pa = (uint64)pa;
   }
-  kvminithart();
+  kvminithart(); // write satp register to point to kernel page table
 }
 
 // Must be called with interrupts disabled,
