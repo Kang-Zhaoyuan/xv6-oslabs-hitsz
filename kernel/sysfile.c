@@ -8,6 +8,7 @@
 #include "riscv.h"
 #include "defs.h"
 #include "param.h"
+#include "memlayout.h"
 #include "stat.h"
 #include "spinlock.h"
 #include "proc.h"
@@ -482,5 +483,260 @@ sys_pipe(void)
     fileclose(wf);
     return -1;
   }
+  return 0;
+}
+
+// 将脏的 MAP_SHARED 页面写回文件，按日志事务安全上限分段写入
+static void
+vma_writeback(struct file *f, uint64 pa, uint64 file_off, uint64 n)
+{
+  int max = ((MAXOPBLOCKS - 1 - 1 - 2) / 2) * BSIZE;
+  uint64 i = 0;
+
+  while(i < n){
+    begin_op();
+    ilock(f->ip);
+    if(file_off + i >= f->ip->size){
+      iunlock(f->ip);
+      end_op();
+      break;
+    }
+    uint64 remain_file = f->ip->size - (file_off + i);
+    uint64 n1 = n - i;
+    if(n1 > max)
+      n1 = max;
+    if(n1 > remain_file)
+      n1 = remain_file;
+    int r = writei(f->ip, 0, pa + i, file_off + i, n1);
+    iunlock(f->ip);
+    end_op();
+    if(r <= 0)
+      break;
+    i += r;
+  }
+}
+
+// 解除指定页对齐区间 [start, start+len) 的映射；若为脏的 MAP_SHARED 页则先写回文件
+static void
+vma_unmap(pagetable_t pagetable, struct vma *v, uint64 start, uint64 len)
+{
+  for(uint64 va = start; va < start + len; va += PGSIZE){
+    pte_t *pte = walk(pagetable, va, 0);
+    if(pte == 0 || (*pte & PTE_V) == 0)
+      continue; // 懒加载模式下未缺页访问过的页面直接跳过
+    uint64 pa = PTE2PA(*pte);
+    if(v->flags == MAP_SHARED && (v->prot & PROT_WRITE) && (*pte & PTE_D)){
+      uint64 file_off = v->offset + (va - v->addr);
+      uint64 max_write = PGSIZE;
+      if(va + PGSIZE > v->addr + v->length)
+        max_write = v->addr + v->length - va;
+      vma_writeback(v->f, pa, file_off, max_write);
+    }
+    kfree((void*)pa);
+    *pte = 0;
+  }
+  sfence_vma();
+}
+
+// 释放进程的所有 VMA 映射并关闭对应文件引用（用于 exit 和 exec）
+void
+vma_free_all(struct proc *p, pagetable_t pagetable)
+{
+  for(int i = 0; i < NVMA; i++){
+    struct vma *v = &p->vmas[i];
+    if(!v->used)
+      continue;
+    vma_unmap(pagetable, v, v->addr, PGROUNDUP(v->length));
+    struct file *f = v->f;
+    v->used = 0;
+    v->f = 0;
+    if(f)
+      fileclose(f);
+  }
+}
+
+// 处理 VMA 区域内的读/写缺页异常：按需分配物理页、从文件读入数据（不足一页补零）并建立映射
+int
+vma_fault(struct proc *p, uint64 va, uint64 scause)
+{
+  if(va >= MAXVA)
+    return -1;
+
+  struct vma *v = 0;
+  for(int i = 0; i < NVMA; i++){
+    if(p->vmas[i].used && va >= p->vmas[i].addr && va < p->vmas[i].addr + p->vmas[i].length){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0)
+    return -1;
+
+  // 校验缺页访问类型是否符合 VMA 保护权限
+  if(scause == 13 && !(v->prot & PROT_READ))
+    return -1;
+  if(scause == 15 && !(v->prot & PROT_WRITE))
+    return -1;
+
+  uint64 va0 = PGROUNDDOWN(va);
+  pte_t *pte = walk(p->pagetable, va0, 0);
+  if(pte && (*pte & PTE_V))
+    return -1; // 页表项已存在但仍触发异常，说明属于权限违例而非未映射
+
+  char *mem = kalloc();
+  if(mem == 0)
+    return -1;
+  memset(mem, 0, PGSIZE); // 文件末尾超出部分保持为 0
+
+  uint64 file_off = v->offset + (va0 - v->addr);
+  ilock(v->f->ip);
+  if(file_off < v->f->ip->size){
+    uint64 n = v->f->ip->size - file_off;
+    if(n > PGSIZE)
+      n = PGSIZE;
+    if(readi(v->f->ip, 0, (uint64)mem, file_off, n) != n){
+      iunlock(v->f->ip);
+      kfree(mem);
+      return -1;
+    }
+  }
+  iunlock(v->f->ip);
+
+  int perm = PTE_U;
+  if(v->prot & PROT_READ)
+    perm |= PTE_R;
+  if(v->prot & PROT_WRITE)
+    perm |= PTE_W;
+  if(v->prot & PROT_EXEC)
+    perm |= PTE_X;
+
+  if(mappages(p->pagetable, va0, PGSIZE, (uint64)mem, perm) != 0){
+    kfree(mem);
+    return -1;
+  }
+  return 0;
+}
+
+// 系统调用 mmap(addr, length, prot, flags, fd, offset)
+uint64
+sys_mmap(void)
+{
+  uint64 addr;
+  int len, prot, flags, off;
+  struct file *f;
+  struct proc *p = myproc();
+
+  if(argaddr(0, &addr) < 0 || argint(1, &len) < 0 || argint(2, &prot) < 0 ||
+     argint(3, &flags) < 0 || argfd(4, 0, &f) < 0 || argint(5, &off) < 0)
+    return (uint64)-1;
+
+  if(len <= 0 || off < 0 || (off % PGSIZE) != 0)
+    return (uint64)-1;
+  if(f->type != FD_INODE)
+    return (uint64)-1;
+  if(flags != MAP_SHARED && flags != MAP_PRIVATE)
+    return (uint64)-1;
+
+  // 权限校验：写共享映射要求文件本身可写；写私有映射允许映射只读文件
+  if((prot & PROT_READ) && !f->readable)
+    return (uint64)-1;
+  if((prot & PROT_WRITE) && flags == MAP_SHARED && !f->writable)
+    return (uint64)-1;
+
+  struct vma *v = 0;
+  for(int i = 0; i < NVMA; i++){
+    if(!p->vmas[i].used){
+      v = &p->vmas[i];
+      break;
+    }
+  }
+  if(v == 0)
+    return (uint64)-1;
+
+  // 自 TRAPFRAME 向下分配不重叠且不侵入进程堆空间的虚拟地址区间
+  uint64 map_len = PGROUNDUP((uint64)len);
+  uint64 va_end = TRAPFRAME;
+  for(;;){
+    if(va_end < map_len || va_end - map_len < PGROUNDUP(p->sz))
+      return (uint64)-1;
+    uint64 va_start = va_end - map_len;
+    int conflict = 0;
+    for(int i = 0; i < NVMA; i++){
+      if(!p->vmas[i].used)
+        continue;
+      uint64 s = p->vmas[i].addr;
+      uint64 e = s + PGROUNDUP(p->vmas[i].length);
+      if(va_start < e && va_end > s){
+        va_end = s;
+        conflict = 1;
+        break;
+      }
+    }
+    if(!conflict){
+      v->used = 1;
+      v->addr = va_start;
+      v->length = (uint64)len;
+      v->prot = prot;
+      v->flags = flags;
+      v->f = filedup(f);
+      v->offset = (uint64)off;
+      return va_start;
+    }
+  }
+}
+
+// 系统调用 munmap(addr, length)：支持整段、头部或尾部解除映射
+uint64
+sys_munmap(void)
+{
+  uint64 addr;
+  int len;
+  struct proc *p = myproc();
+
+  if(argaddr(0, &addr) < 0 || argint(1, &len) < 0)
+    return -1;
+  if((addr % PGSIZE) != 0 || len <= 0)
+    return -1;
+
+  uint64 unmap_start = addr;
+  uint64 unmap_len = PGROUNDUP((uint64)len);
+  uint64 unmap_end = unmap_start + unmap_len;
+  if(unmap_end < unmap_start)
+    return -1;
+
+  struct vma *v = 0;
+  uint64 v_start = 0, v_end = 0;
+  for(int i = 0; i < NVMA; i++){
+    if(!p->vmas[i].used)
+      continue;
+    uint64 s = p->vmas[i].addr;
+    uint64 e = s + PGROUNDUP(p->vmas[i].length);
+    if(unmap_start >= s && unmap_end <= e && !(unmap_start > s && unmap_end < e)){
+      v = &p->vmas[i];
+      v_start = s;
+      v_end = e;
+      break;
+    }
+  }
+  if(v == 0)
+    return -1;
+
+  vma_unmap(p->pagetable, v, unmap_start, unmap_len);
+
+  if(unmap_start == v_start && unmap_end == v_end){
+    struct file *f = v->f;
+    v->used = 0;
+    v->f = 0;
+    if(f)
+      fileclose(f);
+  } else if(unmap_start == v_start){
+    uint64 delta = unmap_end - v_start;
+    v->addr += delta;
+    v->offset += delta;
+    v->length -= delta;
+  } else {
+    v->length = unmap_start - v_start;
+  }
+
   return 0;
 }

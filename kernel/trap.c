@@ -67,6 +67,16 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if(r_scause() == 13 || r_scause() == 15){
+    // 读/写缺页异常：先保存 scause/stval 再开中断（readi 可能睡眠等待磁盘中断），交由 VMA 懒加载处理
+    uint64 scause = r_scause();
+    uint64 stval = r_stval();
+    intr_on();
+    if(vma_fault(p, stval, scause) < 0){
+      printf("usertrap(): unexpected scause %p pid=%d\n", scause, p->pid);
+      printf("            sepc=%p stval=%p\n", p->trapframe->epc, stval);
+      p->killed = 1;
+    }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

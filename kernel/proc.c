@@ -133,6 +133,7 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
+  memset(p->vmas, 0, sizeof(p->vmas));
 
   return p;
 }
@@ -296,6 +297,14 @@ fork(void)
       np->ofile[i] = filedup(p->ofile[i]);
   np->cwd = idup(p->cwd);
 
+  // 子进程继承父进程的 VMA 映射表并递增文件引用计数（物理页按需懒加载）
+  for(i = 0; i < NVMA; i++){
+    if(p->vmas[i].used){
+      np->vmas[i] = p->vmas[i];
+      filedup(np->vmas[i].f);
+    }
+  }
+
   safestrcpy(np->name, p->name, sizeof(p->name));
 
   pid = np->pid;
@@ -343,6 +352,9 @@ exit(int status)
 
   if(p == initproc)
     panic("init exiting");
+
+  // 进程退出前先解除全部 VMA 映射并写回脏的 MAP_SHARED 页面
+  vma_free_all(p, p->pagetable);
 
   // Close all open files.
   for(int fd = 0; fd < NOFILE; fd++){

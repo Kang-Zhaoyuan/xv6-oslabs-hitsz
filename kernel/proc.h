@@ -82,6 +82,19 @@ struct trapframe {
 
 enum procstate { UNUSED, SLEEPING, RUNNABLE, RUNNING, ZOMBIE };
 
+#define NVMA 16 // 每个进程最多维护的 VMA 映射区域数
+
+// 虚拟内存映射区域 (Virtual Memory Area)
+struct vma {
+  int used;          // 槽位是否已分配
+  uint64 addr;       // 映射起始虚拟地址（页对齐）
+  uint64 length;     // 映射长度（字节）
+  int prot;          // 访问权限（PROT_READ / PROT_WRITE / PROT_EXEC）
+  int flags;         // 映射模式（MAP_SHARED / MAP_PRIVATE）
+  struct file *f;    // 映射对应的文件指针（持有独立引用计数）
+  uint64 offset;     // 文件内起始偏移（字节，页对齐）
+};
+
 // Per-process state
 struct proc {
   struct spinlock lock;
@@ -103,4 +116,5 @@ struct proc {
   struct file *ofile[NOFILE];  // Open files
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
+  struct vma vmas[NVMA];       // 进程内存映射区域表
 };
