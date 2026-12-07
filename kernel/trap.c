@@ -67,6 +67,12 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if(r_scause() == 15){
+    // Store/AMO 缺页异常：尝试按写时复制(COW)分配可写物理页，非法地址或内存耗尽时终止进程
+    uint64 va = r_stval();
+    if(va >= p->sz || cow_alloc(p->pagetable, va) < 0){
+      p->killed = 1;
+    }
   } else {
     printf("usertrap(): unexpected scause %p pid=%d\n", r_scause(), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

@@ -18,9 +18,14 @@ struct run {
   struct run *next;
 };
 
+// 物理页引用计数索引与总数（覆盖 [KERNBASE, PHYSTOP) 全部物理页）
+#define PA2IDX(pa) (((uint64)(pa) - KERNBASE) / PGSIZE)
+#define NPAGES ((PHYSTOP - KERNBASE) / PGSIZE)
+
 struct {
   struct spinlock lock;
   struct run *freelist;
+  int refcnt[NPAGES]; // 每个物理页的引用计数，受 kmem.lock 保护
 } kmem;
 
 void
@@ -35,14 +40,14 @@ freerange(void *pa_start, void *pa_end)
 {
   char *p;
   p = (char*)PGROUNDUP((uint64)pa_start);
-  for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
+  for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE){
+    // 启动阶段先将引用计数置 1，使 kfree() 将其减为 0 并加入空闲链表
+    kmem.refcnt[PA2IDX(p)] = 1;
     kfree(p);
+  }
 }
 
-// Free the page of physical memory pointed at by v,
-// which normally should have been returned by a
-// call to kalloc().  (The exception is when
-// initializing the allocator; see kinit above.)
+// 释放物理页：仅当引用计数降为 0 时才真正放回空闲链表
 void
 kfree(void *pa)
 {
@@ -50,6 +55,15 @@ kfree(void *pa)
 
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
+
+  acquire(&kmem.lock);
+  if(kmem.refcnt[PA2IDX(pa)] < 1)
+    panic("kfree: refcnt");
+  if(--kmem.refcnt[PA2IDX(pa)] > 0){
+    release(&kmem.lock);
+    return;
+  }
+  release(&kmem.lock);
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
@@ -62,9 +76,7 @@ kfree(void *pa)
   release(&kmem.lock);
 }
 
-// Allocate one 4096-byte page of physical memory.
-// Returns a pointer that the kernel can use.
-// Returns 0 if the memory cannot be allocated.
+// 分配一个 4096 字节物理页，并将其初始引用计数设为 1
 void *
 kalloc(void)
 {
@@ -72,11 +84,42 @@ kalloc(void)
 
   acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r)
+  if(r){
     kmem.freelist = r->next;
+    kmem.refcnt[PA2IDX(r)] = 1;
+  }
   release(&kmem.lock);
 
   if(r)
     memset((char*)r, 5, PGSIZE); // fill with junk
   return (void*)r;
+}
+
+// 增加物理页引用计数（用于 COW fork 共享映射）
+void
+kref_inc(void *pa)
+{
+  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+    panic("kref_inc");
+
+  acquire(&kmem.lock);
+  if(kmem.refcnt[PA2IDX(pa)] < 1)
+    panic("kref_inc: refcnt");
+  kmem.refcnt[PA2IDX(pa)]++;
+  release(&kmem.lock);
+}
+
+// 读取物理页当前引用计数
+int
+kref_get(void *pa)
+{
+  int cnt;
+
+  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+    panic("kref_get");
+
+  acquire(&kmem.lock);
+  cnt = kmem.refcnt[PA2IDX(pa)];
+  release(&kmem.lock);
+  return cnt;
 }
