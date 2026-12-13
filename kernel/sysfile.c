@@ -606,7 +606,7 @@ vma_fault(struct proc *p, uint64 va, uint64 scause)
   if(v->prot & PROT_READ)
     perm |= PTE_R;
   if(v->prot & PROT_WRITE)
-    perm |= PTE_W;
+    perm |= PTE_R | PTE_W; // RISC-V requires readable writable pages.
   if(v->prot & PROT_EXEC)
     perm |= PTE_X;
 
