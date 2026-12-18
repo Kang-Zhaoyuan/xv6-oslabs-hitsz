@@ -8,9 +8,9 @@
 int
 ai_student_kv_begin(struct ai_session *session)
 {
-  session->state[1] = -1;
-  session->state[2] = 0;
-  session->state[3] = 0;
+  session->state[1] = -1; // file descriptor
+  session->state[2] = 0;  // next request，也就是下一个要写入/读取的请求编号
+  session->state[3] = 0;  // phase: 0 未开始，1 写入中，2 写入完成，3 读取中
   if(session->worker < 0 || session->worker >= AI_MAX_WORKERS ||
      session->requests <= 0 || session->requests > AI_MAX_REQUESTS)
     return -1;

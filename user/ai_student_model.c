@@ -6,7 +6,9 @@
 
 struct model_cache {
   uchar valid[AI_TOTAL_SHARDS];
+  // 74 个有效位，0表示未加载，1表示已加载
   char data[AI_TOTAL_SHARDS][AI_SHARD_BYTES];
+  // 74 个分片，每个分片大小为 1MB
 };
 
 int
@@ -32,6 +34,7 @@ ai_student_model_load(struct ai_session *session, uint family, uint shard,
      shard >= (family == AI_MODEL_FAMILY ? AI_MODEL_SHARDS : AI_EMBED_SHARDS))
     return -1;
   index = shard + (family == AI_EMBED_FAMILY ? AI_MODEL_SHARDS : 0);
+  // 模型书编号是 0-36; 词嵌书的编号是 37-73 ; 总共有 74 个分片
   if(!cache->valid[index]) {
     ai_shard_name(name, family, shard);
     int fd = open(name, O_RDONLY);
@@ -57,6 +60,7 @@ ai_student_model_load(struct ai_session *session, uint family, uint shard,
       io->embed_read_bytes += AI_SHARD_BYTES;
   }
   memmove(block, cache->data[index], AI_SHARD_BYTES);
+  // block 用于调用，在 cache 中经过上面的一通折腾已经肯定有了，可以直接复制
   return 0;
 }
 
