@@ -98,6 +98,7 @@ uint64 sys_yield(void) {
 }
 
 uint64 sys_seccomp_ctl(void) {
+  // control the seccomp settings for the current process
   int op;
   uint64 value;
   struct proc *p = myproc();
@@ -106,17 +107,20 @@ uint64 sys_seccomp_ctl(void) {
     case 0:
       p->syscall_mask = value;
       return 0;
+      // 修改掩码
     case 1:
       if (value > 0x7fffffffUL) return -1;
       p->max_children = value;
       return 0;
+      // 设置最大子进程数 
     default:
       return -1;
   }
 }
 
 uint64 sys_seccomp_getlog(void) {
-  uint64 buf, lenaddr;
+  uint64 buf, lenaddr; 
+  // buf 是用户传入的缓冲区地址，lenaddr 是用户传入的长度地址
   int len;
   struct proc *p = myproc();
   if (argaddr(0, &buf) < 0 || argaddr(1, &lenaddr) < 0 ||
@@ -126,5 +130,7 @@ uint64 sys_seccomp_getlog(void) {
   if (copyout(p->pagetable, buf, (char *)p->syscall_log, len * sizeof(uint64)) < 0 ||
       copyout(p->pagetable, lenaddr, (char *)&len, sizeof(len)) < 0)
     return -1;
+    // copyin 使得 用户进入内核
+    // copyout 使得 内核进入用户
   return 0;
 }

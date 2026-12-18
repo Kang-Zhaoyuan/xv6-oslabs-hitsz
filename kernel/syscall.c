@@ -91,7 +91,7 @@ extern uint64 sys_uptime(void);
 extern uint64 sys_rename(void);
 extern uint64 sys_yield(void);
 extern uint64 sys_seccomp_ctl(void);
-extern uint64 sys_seccomp_getlog(void);
+extern uint64 sys_seccomp_getlog(void); // 新增声明，补充了 extern 声明
 
 static uint64 (*syscalls[])(void) = {
     [SYS_fork] sys_fork,   [SYS_exit] sys_exit,     [SYS_wait] sys_wait,     [SYS_pipe] sys_pipe,

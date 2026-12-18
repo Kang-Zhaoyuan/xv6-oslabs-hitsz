@@ -14,7 +14,7 @@ struct proc *initproc;
 
 int nextpid = 1;
 struct spinlock pid_lock;
-struct spinlock child_count_lock;
+struct spinlock child_count_lock; // 新增锁，用于保护 child_count 的访问
 
 extern void forkret(void);
 static void wakeup1(struct proc *chan);
@@ -98,9 +98,9 @@ static struct proc *allocproc(void) {
 
 found:
   p->pid = allocpid();
-  p->syscall_mask = ~0UL;
-  p->syscall_loglen = 0;
-  p->max_children = -1;
+  p->syscall_mask = ~0UL; // 全放行
+  p->syscall_loglen = 0;  // 初始化系统调用日志长度为 0
+  p->max_children = -1;   // 不限制子进程的数量
   p->child_count = 0;
 
   // Allocate a trapframe page.
