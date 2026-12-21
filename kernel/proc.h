@@ -93,6 +93,7 @@ struct vma {
   int flags;         // 映射模式（MAP_SHARED / MAP_PRIVATE）
   struct file *f;    // 映射对应的文件指针（持有独立引用计数）
   uint64 offset;     // 文件内起始偏移（字节，页对齐）
+  // MMAP mmap 的补充信息
 };
 
 // Per-process state

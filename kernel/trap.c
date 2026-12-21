@@ -35,6 +35,7 @@ trapinithart(void)
 //
 void
 usertrap(void)
+// MMAP mmap 
 {
   int which_dev = 0;
 
@@ -68,6 +69,7 @@ usertrap(void)
   } else if((which_dev = devintr()) != 0){
     // ok
   } else if(r_scause() == 13 || r_scause() == 15){
+    // MMAP mmap 缺页异常：13 = load page fault，15 = store/AMO page fault
     // 读/写缺页异常：先保存 scause/stval 再开中断（readi 可能睡眠等待磁盘中断），交由 VMA 懒加载处理
     uint64 scause = r_scause();
     uint64 stval = r_stval();

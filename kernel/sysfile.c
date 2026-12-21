@@ -529,7 +529,7 @@ vma_unmap(pagetable_t pagetable, struct vma *v, uint64 start, uint64 len)
       uint64 file_off = v->offset + (va - v->addr);
       uint64 max_write = PGSIZE;
       if(va + PGSIZE > v->addr + v->length)
-        max_write = v->addr + v->length - va;
+        max_write = v->addr + v->length - va; // 写不能超过一页的上限
       vma_writeback(v->f, pa, file_off, max_write);
     }
     kfree((void*)pa);
@@ -558,6 +558,7 @@ vma_free_all(struct proc *p, pagetable_t pagetable)
 // 处理 VMA 区域内的读/写缺页异常：按需分配物理页、从文件读入数据（不足一页补零）并建立映射
 int
 vma_fault(struct proc *p, uint64 va, uint64 scause)
+// MMAP mmap 缺页异常处理函数：按需分配物理页、从文件读入数据（不足一页补零）并建立映射
 {
   if(va >= MAXVA)
     return -1;
@@ -621,6 +622,7 @@ vma_fault(struct proc *p, uint64 va, uint64 scause)
 uint64
 sys_mmap(void)
 {
+  // MMAP mmap 
   uint64 addr;
   int len, prot, flags, off;
   struct file *f;
@@ -629,7 +631,7 @@ sys_mmap(void)
   if(argaddr(0, &addr) < 0 || argint(1, &len) < 0 || argint(2, &prot) < 0 ||
      argint(3, &flags) < 0 || argfd(4, 0, &f) < 0 || argint(5, &off) < 0)
     return (uint64)-1;
-
+  //argfd(4, 0, &f)：直接拿第 4 个参数 fd 去查当前进程的 ofile[] 表，拿到内核的 struct file *f
   if(len <= 0 || off < 0 || (off % PGSIZE) != 0)
     return (uint64)-1;
   if(f->type != FD_INODE)
@@ -650,6 +652,7 @@ sys_mmap(void)
       break;
     }
   }
+  // 找个没用过的 VMA 槽位，如果没有则返回错误
   if(v == 0)
     return (uint64)-1;
 
