@@ -7,6 +7,7 @@ static void parent_path(const char *path, char *parent) {
     if (slash == parent) slash[1] = 0; else *slash = 0;
 }
 static int copy_file(const char *source, const char *target) {
+    // Bonous 2 Code, Bonus 2
     struct stat st, dest;
     int ret = newfs_getattr(source, &st);
     if (ret < 0) return ret;
@@ -42,6 +43,7 @@ fail:
     return ret;
 }
 int checkpointfs_create(const char *source, const char *id) {
+    // Bonous 2 Code, Bonus 2
     char target[CHECKPOINTFS_PATH_MAX], parent[CHECKPOINTFS_PATH_MAX];
     struct stat st;
     CHECK(checkpointfs_path(source, id, target, sizeof(target)));
@@ -55,6 +57,7 @@ int checkpointfs_create(const char *source, const char *id) {
     return copy_file(source, target);
 }
 int checkpointfs_copy(const char *source, const char *source_id, const char *target_id) {
+    // Bonous 2 Code, Bonus 2
     char from[CHECKPOINTFS_PATH_MAX], to[CHECKPOINTFS_PATH_MAX];
     CHECK(checkpointfs_path(source, source_id, from, sizeof(from)));
     CHECK(checkpointfs_path(source, target_id, to, sizeof(to)));
@@ -62,6 +65,7 @@ int checkpointfs_copy(const char *source, const char *source_id, const char *tar
     // 从一个快照复制到另一个快照，源快照和目标快照都在同一个工作文件下
 }
 int checkpointfs_restore(const char *source, const char *hist_id, const char *new_id) {
+    // Bonous 2 Code, Bonus 2
     struct stat st;
     CHECK(newfs_getattr(source, &st));
     if (!S_ISREG(st.st_mode)) return -EISDIR;

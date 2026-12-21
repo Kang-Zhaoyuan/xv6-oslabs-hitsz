@@ -7,6 +7,7 @@
 #include <unistd.h>
 struct ranked_document { const char *source; double rate; };
 static int compare(const void *a, const void *b) {
+    // Bonous 3 Code, Bonus 3
     const struct ranked_document *x = a, *y = b;
     if (x->rate != y->rate) return x->rate > y->rate ? -1 : 1;
     return strcmp(x->source, y->source);
@@ -14,6 +15,7 @@ static int compare(const void *a, const void *b) {
 }
 
 int vectorfs_search(const char *query, struct vectorfs_result results[VECTORFS_TOP_K], size_t *count) {
+    // Bonous 3 Code, Bonus 3
     // 猫，馆长的白板，实际抄写的行数
     struct vectorfs_document *docs = NULL;
     size_t n = 0; *count = 0;
@@ -41,6 +43,7 @@ done:
 }
 
 static int result_target(const char *path, const char *query, size_t rank, char target[VECTORFS_TARGET_MAX]) {
+    // Bonous 3 Code, Bonus 3
     // path 是最开始的淳朴的完整的原本的路径，query 是查询字符串，rank 是排名，target 是结果路径
     // 在 kind = 2 的时候，使用 result_target
     const struct vectorfs_result *results;
@@ -60,6 +63,7 @@ static int result_target(const char *path, const char *query, size_t rank, char 
 }
 
 int vectorfs_getattr(const char *path, struct stat *st) {
+    // Bonous 3 Code, Bonus 3
     memset(st, 0, sizeof(*st));
     char *query = NULL; double rate; size_t rank;
     int kind = vectorfs_parse_path(path, &query, &rate, &rank), ret = 0;
@@ -77,6 +81,7 @@ int vectorfs_getattr(const char *path, struct stat *st) {
 }
 
 int vectorfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t offset, struct fuse_file_info *fi) {
+    // Bonous 3 Code, Bonus 3
     (void)fi;
     if (offset < 0) return -EINVAL;
     char *query = NULL; double rate; size_t rank;
@@ -107,6 +112,7 @@ int vectorfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t 
 
 
 int vectorfs_readlink(const char *path, char *buf, size_t size) {
+    // Bonous 3 Code, Bonus 3
     if (!buf || !size) return -EINVAL;
     char *query = NULL; double rate; size_t rank;
     int kind = vectorfs_parse_path(path, &query, &rate, &rank), ret;

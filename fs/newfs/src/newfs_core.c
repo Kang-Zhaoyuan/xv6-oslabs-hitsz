@@ -62,19 +62,22 @@ static int pointer_table(uint32_t *slot, int create, struct newfs_block **out) {
         int ret = alloc_block(slot);
         if (ret < 0) return ret;
     }
+    // Bonous 4, 读入内存的操作
     return block(*slot, out);
 }
 static int map_block(struct newfs_inode *node, uint32_t index, int create, uint32_t *out) {
+    // inode 是当前文件、index 是当前文件的第几个块、create 是是否创建、out 是返回的物理块号
+    // Bonous 4 Code, Bonus 4
     if (index >= NEWFS_MAX_BLOCKS) return -EFBIG;
     uint32_t *slot;
     struct newfs_block *first = NULL, *second = NULL;
     int ret;
-    if (index < NEWFS_DIRECT) slot = &node->disk.direct[index];
-    else if ((index -= NEWFS_DIRECT) < NEWFS_PTRS) {
-        ret = pointer_table(&node->disk.indirect, create, &first);
+    if (index < NEWFS_DIRECT) slot = &node->disk.direct[index]; // 如果很小，index小于6，直接返回直接块指针
+    else if ((index -= NEWFS_DIRECT) < NEWFS_PTRS) { // 如果小于间接块指针的数量，返回间接块指针
+        ret = pointer_table(&node->disk.indirect, create, &first); // 一级总表
         if (ret < 0) return ret;
         if (!first) { *out = 0; return 0; }
-        slot = &((uint32_t *)first->data)[index];
+        slot = &((uint32_t *)first->data)[index]; //拿到格子的地址
     } else {
         index -= NEWFS_PTRS;
         ret = pointer_table(&node->disk.double_indirect, create, &first);
@@ -87,13 +90,14 @@ static int map_block(struct newfs_inode *node, uint32_t index, int create, uint3
         slot = &((uint32_t *)second->data)[index%NEWFS_PTRS];
     }
     if (!*slot && create) {
+        // 如果 slot 为空，且是写模式，就分配一个新的物理块
         ret = alloc_block(slot);
         if (ret < 0) return ret;
         if (first) first->dirty = 1;
         if (second) second->dirty = 1;
-        node->dirty = 1;
+        node->dirty = 1; // 沿途都标注为脏
     }
-    *out = *slot;
+    *out = *slot; // 读模式直接读就完事了
     return 0;
 }
 static int empty_table(struct newfs_block *b) {
@@ -313,10 +317,11 @@ int newfs_parent(const char *path, struct newfs_inode **out, char name[MAX_NAME_
     return S_ISDIR((*out)->disk.mode) ? 0 : -ENOTDIR;
 }
 int newfs_sync(void) {
+    // Bonous 4, 将内存中的 inode 和 block 写回磁盘
     int ret;
     for (uint32_t i = 0; i < NEWFS_NINODES; i++) {
         struct newfs_inode *node = super.nodes[i];
-        if (!node || !node->dirty) continue;
+        if (!node || !node->dirty) continue; // 没改过的跳过
         struct newfs_block *b;
         if ((ret = block(super.disk.inode_start+i/8, &b)) < 0) return ret;
         memcpy(b->data+(i%8)*128, &node->disk, 128);
@@ -358,6 +363,7 @@ int newfs_mount(void) {
     ddriver_ioctl(super.fd, IOC_REQ_DEVICE_SIZE, &bytes);
     ddriver_ioctl(super.fd, IOC_REQ_DEVICE_IO_SZ, &io);
     if (io != 512 || bytes/NEWFS_BSIZE <= NEWFS_DATA_START || bytes/NEWFS_BSIZE > NEWFS_BSIZE*NEWFS_MAP_BLOCKS*8) return -EINVAL;
+    // 底层 io 必须是 512B，总块数必须大于 NEWFS_DATA_START, 总块数必须小于 NEWFS_BSIZE*NEWFS_MAP_BLOCKS*8
     super.disk.total_blocks = bytes/NEWFS_BSIZE;
     unsigned char sb[NEWFS_BSIZE];
     int ret = disk_io(0, sb, 0);
@@ -367,7 +373,7 @@ int newfs_mount(void) {
         NEWFS_MAGIC, 1, NEWFS_BSIZE, bytes/NEWFS_BSIZE,
         1, 2, NEWFS_INODE_START, NEWFS_INODE_BLOCKS,
         NEWFS_DATA_START, bytes/NEWFS_BSIZE-NEWFS_DATA_START, NEWFS_NINODES, 0
-    };
+    }; // 硬拼一块标准块
     if (saved.magic && memcmp(&saved, &expected, sizeof(saved))) return -EINVAL;
     super.disk = expected;
     super.blocks = calloc(super.disk.total_blocks, sizeof(*super.blocks));
