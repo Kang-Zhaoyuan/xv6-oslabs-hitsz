@@ -1,19 +1,18 @@
-# Lab 5 — User-Land Filesystem & Bonus #1–#4 (fs)
+# Lab 5 — `fs`
 
-- **源码分支**：[`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs)
-- **基线 Tag**：[`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base)（`86196a9`）
-- **当前提交**：`03a4cc8`
-- **在线 Diff 对比**：[compare/fs-base...fs](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs)
-- **评测/验收状态**：34/34 · Bonus 全通过
-- **本目录补丁**：[`commit.patch`](./commit.patch)
+- 分支：[`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs)（`a916141`）
+- `base`：[`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base)（`86196a9`）
+- diff：[compare/fs-base...fs](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs) · [`commit.patch`](./commit.patch)
+- 结果：34/34, Bonus 通过
 
-## 核心内容
+## 内容
 
-基于 FUSE 实现 `demo` 与按需分配 EXT2 风格 `newfs`；附加题一：读写/截断、删除、重命名、硬链接、一级/二级间接块（1MiB+）；附加题二：**CheckpointFS** 版本快照与恢复；附加题三：**VectorFS** `/.search/<query>/` Top-10 虚拟软链接检索；附加题四：80MiB `newfs` 盘上 5 轮真实 MNIST 训练与重挂载 SHA256 一致性校验。
+`demo`、`newfs`；Bonus #1: 读写/截断/删除/重命名/硬链接/间接块；Bonus #2: CheckpointFS；Bonus #3: VectorFS；Bonus #4: MNIST 5 轮训练与重挂载 SHA256 校验。
 
-## 提交记录（相对基线）
+## 提交
 
 ```text
+a916141 docs(fs): unify terminology and shorten README header
 03a4cc8 docs(fs): add Lab 5 completion overview to README
 70af8cf docs: label Lab5 bonus implementations and preserve study notes
 2763d33 docs: preserve Lab5 VectorFS study annotations
@@ -23,13 +22,13 @@
 6bf3058 Implement Lab5 demo and demand-allocated EXT2-style filesystem
 ```
 
-## 变更文件统计
+## diff
 
 ```text
  .gitignore                              |  10 +
  LAB5_VARIANT                            |   1 +
  Makefile                                |   9 +
- README.md                               |  17 +-
+ README.md                               |  13 +
  driver/user_ddriver/ddriver.c           |   2 +
  fs/demo/CMakeLists.txt                  |   4 +-
  fs/demo/src/main.c                      |  28 ++-
@@ -84,13 +83,11 @@
  scripts/grade.sh                        |  51 ++++
  scripts/test_edges.py                   |  80 ++++++
  scripts/test_model.py                   |  48 ++++
- 58 files changed, 5173 insertions(+), 13 deletions(-)
+ 58 files changed, 5170 insertions(+), 12 deletions(-)
 ```
 
-## 切换到该分支与验证
+## 测试
 
 ```bash
-git switch fs
-git diff fs-base..fs
 docker exec lab5-fs bash -lc 'cd /workspace/user-land-filesystem && make grade'
 ```

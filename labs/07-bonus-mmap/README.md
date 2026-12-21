@@ -1,17 +1,15 @@
-# Bonus — Memory-Mapped Files (mmap)
+# Bonus — `mmap`
 
-- **源码分支**：[`mmap`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap)
-- **基线 Tag**：[`mmap-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap-base)（`82bc3d5`）
-- **当前提交**：`9e79562`
-- **在线 Diff 对比**：[compare/mmap-base...mmap](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/mmap-base...mmap)
-- **评测/验收状态**：140/140（已验收）
-- **本目录补丁**：[`commit.patch`](./commit.patch)
+- 分支：[`mmap`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap)（`9e79562`）
+- `base`：[`mmap-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap-base)（`82bc3d5`）
+- diff：[compare/mmap-base...mmap](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/mmap-base...mmap) · [`commit.patch`](./commit.patch)
+- 结果：140/140
 
-## 核心内容
+## 内容
 
-基于 `xv6-labs-2020` 实现 `mmap` / `munmap` 延迟映射与按需缺页加载、VMA 管理（`MAP_SHARED` / `MAP_PRIVATE`）、只写页权限修复、`fork`/`exit` VMA 继承与脏页回写。
+`mmap` / `munmap`：VMA 管理、按需缺页加载、`fork`/`exit` 继承、脏页回写。
 
-## 提交记录（相对基线）
+## 提交
 
 ```text
 9e79562 docs: annotate xv6 mmap implementation
@@ -19,7 +17,7 @@ b704310 Fix write-only mmap page permissions
 4cb64ba Implement mmap and munmap
 ```
 
-## 变更文件统计
+## diff
 
 ```text
  Makefile         |   6 ++
@@ -39,10 +37,8 @@ b704310 Fix write-only mmap page permissions
  14 files changed, 340 insertions(+)
 ```
 
-## 切换到该分支与验证
+## 测试
 
 ```bash
-git switch mmap
-git diff mmap-base..mmap
 make grade
 ```
