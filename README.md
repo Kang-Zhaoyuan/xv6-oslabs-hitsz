@@ -1,4 +1,19 @@
-# user-land-filesystem
+# Lab 5 — 用户态文件系统（FUSE）
+
+> 本分支归档自哈工大（深圳）操作系统实验 **Lab 5**（官方基线 [`fs-base`](../../tree/fs-base) / `86196a9`，`LAB5_VARIANT=full`），与仓库中的 xv6 实验分支相互独立。仓库总览见 [`main`](../../tree/main) 分支。
+
+## 本分支完成内容
+
+- **必做任务一 & 任务二**：`demo` 与按需分配 EXT2 风格用户态文件系统 `newfs`（五区域布局、按需分配、重挂载持久化）。
+- **附加题一（扩展功能）**：普通文件读写与截断（`read`/`write`/`truncate`）、删除（`unlink`/`rmdir`）、移动重命名（`rename`）、硬链接与 `nlink` 引用计数（`link`）、一级/二级间接块（支持 1MiB+ 大文件）。
+- **附加题二（CheckpointFS）**：`fs/newfs/src/checkpointfs.c` — 通过 `/.checkpoint/control` 与只读 `/.checkpoints/` 实现历史快照独立复制与硬链接切换恢复。
+- **附加题三（VectorFS）**：`fs/newfs/src/vectorfs.c` — 将 `/.search/<query>/` 动态呈现为指向 `/documents/**` 的相似度 Top-10 虚拟软链接目录。
+- **附加题四（自制 FS 训练简单模型）**：在 80MiB `newfs` 盘上保存 20 个真实 MNIST 子集文件与 `model.pth`，完成 5 轮 PyTorch 训练，卸载重挂载后 21 个文件 SHA256 一致且模型评估通过。
+- **复测结果**：`make grade` 全通过（基础/进阶 34/34、bonus 25/25 步、边界测试、MNIST 5 轮训练与重挂载校验）。
+
+---
+
+# user-land-filesystem（官方原始说明）
 
 操作系统课程用户态文件系统（FUSE）实验仓库。
 
