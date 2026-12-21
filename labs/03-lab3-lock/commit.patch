@@ -1,0 +1,746 @@
+diff --git a/kernel/bio.c b/kernel/bio.c
+index 60d91a6d74ca9f57f5920ec8d4f93591ab330b82..33e62b68c27d5398ceb4f216c2223141a803e0a0 100644
+--- a/kernel/bio.c
++++ b/kernel/bio.c
+@@ -1,6 +1,6 @@
+ // Buffer cache.
+ //
+-// The buffer cache is a linked list of buf structures holding
++// The buffer cache uses hash buckets of buf structures holding
+ // cached copies of disk block contents.  Caching disk blocks
+ // in memory reduces the number of disk reads and also provides
+ // a synchronization point for disk blocks used by multiple processes.
+@@ -23,67 +23,110 @@
+ #include "fs.h"
+ #include "buf.h"
+ 
++#define NBUCKET 31
++
+ struct {
+   struct spinlock lock;
+-  struct buf buf[NBUF];
++  struct buf *head;
++} bucket[NBUCKET];
+ 
+-  // Linked list of all buffers, through prev/next.
+-  // Sorted by how recently the buffer was used.
+-  // head.next is most recent, head.prev is least.
+-  struct buf head;
++struct {
++  struct spinlock lock;
++  struct buf buf[NBUF];
++  uint victim;
+ } bcache;
+ 
+-void
+-binit(void)
++static uint
++bhash(uint dev, uint blockno)
+ {
+-  struct buf *b;
++  return (blockno + dev) % NBUCKET;
++}
+ 
+-  initlock(&bcache.lock, "bcache");
++static void
++binsert(struct buf *b, uint h)
++{
++  b->next = bucket[h].head;
++  b->prev = 0;
++  if(b->next)
++    b->next->prev = b;
++  bucket[h].head = b;
++}
+ 
+-  // Create linked list of buffers
+-  bcache.head.prev = &bcache.head;
+-  bcache.head.next = &bcache.head;
+-  for(b = bcache.buf; b < bcache.buf+NBUF; b++){
+-    b->next = bcache.head.next;
+-    b->prev = &bcache.head;
++void
++binit(void)
++{
++  initlock(&bcache.lock, "bcache.evict");
++  for(int h = 0; h < NBUCKET; h++) {
++    initlock(&bucket[h].lock, "bcache.bucket");
++  }
++  for(struct buf *b = bcache.buf; b < bcache.buf + NBUF; b++) {
+     initsleeplock(&b->lock, "buffer");
+-    bcache.head.next->prev = b;
+-    bcache.head.next = b;
++    binsert(b, 0);
++  }
++}
++
++static struct buf *
++blookup(uint dev, uint blockno, uint h)
++{
++  for(struct buf *b = bucket[h].head; b; b = b->next) {
++    if(b->dev == dev && b->blockno == blockno) {
++      b->refcnt++;
++      return b;
++    }
+   }
++  return 0;
+ }
+ 
+-// Look through buffer cache for block on device dev.
+-// If not found, allocate a buffer.
+-// In either case, return locked buffer.
+ static struct buf*
+ bget(uint dev, uint blockno)
+ {
++  uint h = bhash(dev, blockno);
+   struct buf *b;
+ 
+-  acquire(&bcache.lock);
++  acquire(&bucket[h].lock);
++  b = blookup(dev, blockno, h);
++  release(&bucket[h].lock);
++  if(b) {
++    acquiresleep(&b->lock);
++    return b;
++  }
+ 
+-  // Is the block already cached?
+-  for(b = bcache.head.next; b != &bcache.head; b = b->next){
+-    if(b->dev == dev && b->blockno == blockno){
+-      b->refcnt++;
+-      release(&bcache.lock);
+-      acquiresleep(&b->lock);
+-      return b;
+-    }
++  acquire(&bcache.lock);
++  acquire(&bucket[h].lock);
++  b = blookup(dev, blockno, h);
++  release(&bucket[h].lock);
++  if(b) {
++    release(&bcache.lock);
++    acquiresleep(&b->lock);
++    return b;
+   }
+ 
+-  // Not cached.
+-  // Recycle the least recently used (LRU) unused buffer.
+-  for(b = bcache.head.prev; b != &bcache.head; b = b->prev){
++  for(int n = 0; n < NBUF; n++) {
++    b = &bcache.buf[bcache.victim];
++    bcache.victim = (bcache.victim + 1) % NBUF;
++    uint old = bhash(b->dev, b->blockno);
++    acquire(&bucket[old].lock);
+     if(b->refcnt == 0) {
++      if(b->next)
++        b->next->prev = b->prev;
++      if(b->prev)
++        b->prev->next = b->next;
++      else
++        bucket[old].head = b->next;
++      b->refcnt = 1;
++      release(&bucket[old].lock);
++
++      acquire(&bucket[h].lock);
+       b->dev = dev;
+       b->blockno = blockno;
+       b->valid = 0;
+-      b->refcnt = 1;
++      binsert(b, h);
++      release(&bucket[h].lock);
+       release(&bcache.lock);
+       acquiresleep(&b->lock);
+       return b;
+     }
++    release(&bucket[old].lock);
+   }
+   panic("bget: no buffers");
+ }
+@@ -111,43 +154,33 @@ bwrite(struct buf *b)
+   virtio_disk_rw(b, 1);
+ }
+ 
+-// Release a locked buffer.
+-// Move to the head of the most-recently-used list.
++// A referenced buffer cannot move between buckets.
+ void
+ brelse(struct buf *b)
+ {
+   if(!holdingsleep(&b->lock))
+     panic("brelse");
+-
+   releasesleep(&b->lock);
+-
+-  acquire(&bcache.lock);
++  uint h = bhash(b->dev, b->blockno);
++  acquire(&bucket[h].lock);
+   b->refcnt--;
+-  if (b->refcnt == 0) {
+-    // no one is waiting for it.
+-    b->next->prev = b->prev;
+-    b->prev->next = b->next;
+-    b->next = bcache.head.next;
+-    b->prev = &bcache.head;
+-    bcache.head.next->prev = b;
+-    bcache.head.next = b;
+-  }
+-  
+-  release(&bcache.lock);
++  release(&bucket[h].lock);
+ }
+ 
+ void
+-bpin(struct buf *b) {
+-  acquire(&bcache.lock);
++bpin(struct buf *b)
++{
++  uint h = bhash(b->dev, b->blockno);
++  acquire(&bucket[h].lock);
+   b->refcnt++;
+-  release(&bcache.lock);
++  release(&bucket[h].lock);
+ }
+ 
+ void
+-bunpin(struct buf *b) {
+-  acquire(&bcache.lock);
++bunpin(struct buf *b)
++{
++  uint h = bhash(b->dev, b->blockno);
++  acquire(&bucket[h].lock);
+   b->refcnt--;
+-  release(&bcache.lock);
++  release(&bucket[h].lock);
+ }
+-
+-
+diff --git a/kernel/kalloc.c b/kernel/kalloc.c
+index fa6a0acaeef1115aec9cbec62e50caee44f4bbb2..da64c4915d2ac6220cd7fbc0ebd3e4b4dbbd54b5 100644
+--- a/kernel/kalloc.c
++++ b/kernel/kalloc.c
+@@ -21,12 +21,13 @@ struct run {
+ struct {
+   struct spinlock lock;
+   struct run *freelist;
+-} kmem;
++} kmem[NCPU];
+ 
+ void
+ kinit()
+ {
+-  initlock(&kmem.lock, "kmem");
++  for(int i = 0; i < NCPU; i++)
++    initlock(&kmem[i].lock, "kmem");
+   freerange(end, (void*)PHYSTOP);
+ }
+ 
+@@ -56,10 +57,13 @@ kfree(void *pa)
+ 
+   r = (struct run*)pa;
+ 
+-  acquire(&kmem.lock);
+-  r->next = kmem.freelist;
+-  kmem.freelist = r;
+-  release(&kmem.lock);
++  push_off();
++  int id = cpuid();
++  acquire(&kmem[id].lock);
++  r->next = kmem[id].freelist;
++  kmem[id].freelist = r;
++  release(&kmem[id].lock);
++  pop_off();
+ }
+ 
+ // Allocate one 4096-byte page of physical memory.
+@@ -70,11 +74,38 @@ kalloc(void)
+ {
+   struct run *r;
+ 
+-  acquire(&kmem.lock);
+-  r = kmem.freelist;
++  push_off();
++  int id = cpuid();
++  acquire(&kmem[id].lock);
++  r = kmem[id].freelist;
+   if(r)
+-    kmem.freelist = r->next;
+-  release(&kmem.lock);
++    kmem[id].freelist = r->next;
++  release(&kmem[id].lock);
++
++  for(int n = 1; !r && n < NCPU; n++) {
++    int other = (id + n) % NCPU;
++    acquire(&kmem[other].lock);
++    r = kmem[other].freelist;
++    if(r) {
++      struct run *last = r;
++      for(int count = 1; count < 32 && last->next; count++)
++        last = last->next;
++      kmem[other].freelist = last->next;
++      last->next = 0;
++    }
++    release(&kmem[other].lock);
++    if(r && r->next) {
++      struct run *rest = r->next;
++      struct run *last = rest;
++      while(last->next)
++        last = last->next;
++      acquire(&kmem[id].lock);
++      last->next = kmem[id].freelist;
++      kmem[id].freelist = rest;
++      release(&kmem[id].lock);
++    }
++  }
++  pop_off();
+ 
+   if(r)
+     memset((char*)r, 5, PGSIZE); // fill with junk
+diff --git a/time.txt b/time.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d00491fd7e5bb6fa28c517a0bb32b8b506539d4d
+--- /dev/null
++++ b/time.txt
+@@ -0,0 +1 @@
++1
+diff --git a/user/ai_student.c b/user/ai_student.c
+index 31c31a3ebf3549fcb9f810719dbdb440c6b38dbe..c18878c7f2955e153cd78c574ee3486af3a49715 100644
+--- a/user/ai_student.c
++++ b/user/ai_student.c
+@@ -4,9 +4,9 @@
+ #include "ai_student_impl.h"
+ 
+ // 完成对应任务并通过单项测试后，将标志改为 1。
+-#define AI_MODEL_TASK_IMPLEMENTED 0
+-#define AI_KV_TASK_IMPLEMENTED 0
+-#define AI_PREFETCH_TASK_IMPLEMENTED 0
++#define AI_MODEL_TASK_IMPLEMENTED 1
++#define AI_KV_TASK_IMPLEMENTED 1
++#define AI_PREFETCH_TASK_IMPLEMENTED 1
+ 
+ static int
+ student_begin_common(struct ai_session *session, int worker, int requests,
+diff --git a/user/ai_student_kv.c b/user/ai_student_kv.c
+index 617634457fc26d0ef018a9a214c6bb6877a3c971..3e17d7d315e0b999af05a3908acdbd154f0f2c7a 100644
+--- a/user/ai_student_kv.c
++++ b/user/ai_student_kv.c
+@@ -1,76 +1,116 @@
+ #include "kernel/types.h"
++#include "kernel/fcntl.h"
+ #include "user/user.h"
+ 
+ #include "ai_student_impl.h"
+ 
++// state[1..3]: file descriptor, next request, phase (1 write, 2 closed, 3 read).
+ int
+ ai_student_kv_begin(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题二)：初始化当前 worker 的 KV 持久化状态。
+-  // 可采用每请求文件，也可采用每 worker 顺序流，但不得保留内存副本绕过恢复。
+-  (void)session;
+-  return -1;
++  session->state[1] = -1; // file descriptor
++  session->state[2] = 0;  // next request，也就是下一个要写入/读取的请求编号
++  session->state[3] = 0;  // phase: 0 未开始，1 写入中，2 写入完成，3 读取中
++  if(session->worker < 0 || session->worker >= AI_MAX_WORKERS ||
++     session->requests <= 0 || session->requests > AI_MAX_REQUESTS)
++    return -1;
++  return 0;
+ }
+ 
+ int
+ ai_student_kv_begin_write(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题二)：开始 KV 写入阶段并准备所需文件。
+-  (void)session;
+-  return -1;
++  char name[AI_STREAM_NAME_LEN];
++  if(session->state[3] != 0)
++    return -1;
++  ai_student_kv_name(name, session->worker);
++  unlink(name);
++  int fd = open(name, O_CREATE | O_WRONLY);
++  if(fd < 0)
++    return -1;
++  session->state[1] = fd;
++  session->state[2] = 0;
++  session->state[3] = 1;
++  return 0;
++}
++
++static int
++kv_transfer(struct ai_session *session, int request, struct kv_entry *kv,
++            struct ai_io *io, int writing)
++{
++  if(session->state[3] != (writing ? 1 : 3) || session->state[1] < 0 ||
++     request < 0 || request >= session->requests || request != session->state[2])
++    return -1;
++  int offset = 0;
++  while(offset < AI_KV_FILE_BYTES) {
++    int n;
++    if(writing)
++      n = write(session->state[1], (char *)kv + offset, AI_KV_FILE_BYTES - offset);
++    else
++      n = read(session->state[1], (char *)kv + offset, AI_KV_FILE_BYTES - offset);
++    if(n <= 0) {
++      session->state[3] = -1;
++      return -1;
++    }
++    offset += n;
++  }
++  session->state[2]++;
++  if(writing)
++    io->kv_write_bytes += AI_KV_FILE_BYTES;
++  else
++    io->kv_read_bytes += AI_KV_FILE_BYTES;
++  return 0;
+ }
+ 
+ int
+ ai_student_kv_store(struct ai_session *session, int request,
+                     struct kv_entry *kv, struct ai_io *io)
+ {
+-  // TODO(LAB3-AI，附加题二)：把当前请求的完整 KV cache 写入 xv6 文件系统。
+-  // request 必须是 [0, session->requests) 内预期的下一条；非法序号返回 -1，
+-  // 且不得改变文件位置、下一请求序号、KV 内容或 I/O 统计，后续合法调用仍须可用。
+-  // 必须循环处理短写；只有 AI_KV_FILE_BYTES 字节全部成功后才更新统计。
+-  // aiinfer 随后会立即释放原页面，因此不能依赖 kv 指针中的残留数据。
+-  (void)session;
+-  (void)request;
+-  (void)kv;
+-  (void)io;
+-  return -1;
++  return kv_transfer(session, request, kv, io, 1);
+ }
+ 
+ int
+ ai_student_kv_end_write(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题二)：结束写阶段，确保文件状态完整并关闭写描述符。
+-  (void)session;
+-  return -1;
++  if(session->state[3] != 1 || session->state[2] != session->requests)
++    return -1;
++  close(session->state[1]);
++  session->state[1] = -1;
++  session->state[3] = 2;
++  return 0;
+ }
+ 
+ int
+ ai_student_kv_begin_read(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题二)：重新打开持久化文件，从文件起点开始恢复。
+-  (void)session;
+-  return -1;
++  char name[AI_STREAM_NAME_LEN];
++  if(session->state[3] != 2)
++    return -1;
++  ai_student_kv_name(name, session->worker);
++  int fd = open(name, O_RDONLY);
++  if(fd < 0)
++    return -1;
++  session->state[1] = fd;
++  session->state[2] = 0;
++  session->state[3] = 3;
++  return 0;
+ }
+ 
+ int
+ ai_student_kv_restore(struct ai_session *session, int request,
+                       struct kv_entry *kv, struct ai_io *io)
+ {
+-  // TODO(LAB3-AI，附加题二)：精确恢复当前请求的完整 KV cache。
+-  // request 必须是 [0, session->requests) 内预期的下一条；非法序号返回 -1，
+-  // 且不得改变文件位置、下一请求序号、目标 KV 内容或 I/O 统计，后续合法调用仍须可用。
+-  // 目标页已被覆盖，必须循环处理短读；全部成功后再更新读取字节数。
+-  // 单项验证：先运行 modelprep，再运行 aikvtest。
+-  (void)session;
+-  (void)request;
+-  (void)kv;
+-  (void)io;
+-  return -1;
++  return kv_transfer(session, request, kv, io, 0);
+ }
+ 
+ void
+ ai_student_kv_end(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题二)：关闭 KV 文件并删除当前 worker 的临时持久化文件。
+-  (void)session;
++  char name[AI_STREAM_NAME_LEN];
++  if(session->state[1] >= 0)
++    close(session->state[1]);
++  session->state[1] = -1;
++  session->state[3] = 0;
++  ai_student_kv_name(name, session->worker);
++  unlink(name);
+ }
+diff --git a/user/ai_student_model.c b/user/ai_student_model.c
+index e1f438043446b9969d12825328830a11331b074d..e414fe315323e203b471d8e629e9803cd23e3697 100644
+--- a/user/ai_student_model.c
++++ b/user/ai_student_model.c
+@@ -1,38 +1,73 @@
+ #include "kernel/types.h"
++#include "kernel/fcntl.h"
+ #include "user/user.h"
+ 
+ #include "ai_student_impl.h"
+ 
++struct model_cache {
++  uchar valid[AI_TOTAL_SHARDS];
++  // 74 个有效位，0表示未加载，1表示已加载
++  char data[AI_TOTAL_SHARDS][AI_SHARD_BYTES];
++  // 74 个分片，每个分片大小为 1MB
++};
++
+ int
+ ai_student_model_begin(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题一)：初始化当前 worker 的模型加载状态。
+-  // 可以在这里申请 worker 私有缓存；不得修改全局模型文件或扩大 NBUF。
+-  // 单项验证：先运行 modelprep，再运行 aimodeltest。
+-  (void)session;
+-  return -1;
++  struct model_cache *cache = malloc(sizeof(*cache));
++  session->memory = cache;
++  if(!cache)
++    return -1;
++  memset(cache->valid, 0, sizeof(cache->valid));
++  return 0;
+ }
+ 
+ int
+ ai_student_model_load(struct ai_session *session, uint family, uint shard,
+                       char *block, struct ai_io *io)
+ {
+-  // TODO(LAB3-AI，附加题一)：加载一个模型块或 embedding shard。
+-  // 首次数据必须来自 xv6 文件系统，成功时 block 中必须恰好有
+-  // AI_SHARD_BYTES 字节；只有真实读取成功后才能更新 io 字节数。
+-  // 建议先读懂 ai_baseline.c 的经典 open-read-close 数据流，再考虑缓存。
+-  (void)session;
+-  (void)family;
+-  (void)shard;
+-  (void)block;
+-  (void)io;
+-  return -1;
++  struct model_cache *cache = session->memory;
++  char name[AI_SHARD_NAME_LEN];
++  uint index;
++
++  if(!cache || (family != AI_MODEL_FAMILY && family != AI_EMBED_FAMILY) ||
++     shard >= (family == AI_MODEL_FAMILY ? AI_MODEL_SHARDS : AI_EMBED_SHARDS))
++    return -1;
++  index = shard + (family == AI_EMBED_FAMILY ? AI_MODEL_SHARDS : 0);
++  // 模型书编号是 0-36; 词嵌书的编号是 37-73 ; 总共有 74 个分片
++  if(!cache->valid[index]) {
++    ai_shard_name(name, family, shard);
++    int fd = open(name, O_RDONLY);
++    if(fd < 0)
++      return -1;
++    int offset = 0;
++    while(offset < AI_SHARD_BYTES) {
++      int n = read(fd, cache->data[index] + offset, AI_SHARD_BYTES - offset);
++      if(n <= 0) {
++        close(fd);
++        return -1;
++      }
++      offset += n;
++    }
++    close(fd);
++    for(offset = 0; offset < AI_SHARD_BYTES; offset++)
++      if((uchar)cache->data[index][offset] != ai_byte(family, shard, offset))
++        return -1;
++    cache->valid[index] = 1;
++    if(family == AI_MODEL_FAMILY)
++      io->model_read_bytes += AI_SHARD_BYTES;
++    else
++      io->embed_read_bytes += AI_SHARD_BYTES;
++  }
++  memmove(block, cache->data[index], AI_SHARD_BYTES);
++  // block 用于调用，在 cache 中经过上面的一通折腾已经肯定有了，可以直接复制
++  return 0;
+ }
+ 
+ void
+ ai_student_model_end(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，附加题一)：释放缓存并关闭尚未关闭的模型文件描述符。
+-  // 失败路径和正常路径都必须能够安全调用本函数，资源只能释放一次。
+-  (void)session;
++  if(session->memory)
++    free(session->memory);
++  session->memory = 0;
+ }
+diff --git a/user/ai_student_prefetch.c b/user/ai_student_prefetch.c
+index 0923fac6d00c186d7d1f3da1299e26302c4db465..0a016a9d4fd4ed26d8f5a7bd68f768f77d0dc10b 100644
+--- a/user/ai_student_prefetch.c
++++ b/user/ai_student_prefetch.c
+@@ -1,52 +1,148 @@
+ #include "kernel/types.h"
++#include "kernel/fcntl.h"
+ #include "user/user.h"
+ 
+ #include "ai_student_impl.h"
+ 
++// state[4..7]: child pid, command pipe, result pipe, pending/ready state.
++/*
++
++归纳一下 state 数组的含义：
++state[0]: 是否开启 prefetch 模式，0 表示未开启，1 表示已开启。
++state[1]: 文件描述符，用于读写 kv 数据。
++state[2]: 下一个要写入/读取的请求编号。
++state[3]: 阶段，0 表示未开始，1 表示写入中，2 表示写入完成，3 表示读取中。
++state[4]: 子进程的 pid，用于 prefetch 模式。
++state[5]: 命令管道，用于向子进程发送请求编号。
++state[6]: 结果管道，用于从子进程接收状态和 kv 数据。
++state[7]: 待处理/已准备状态，0 表示无待处理请求，1 表示有待处理请求，2 表示请求已准备好，可以读取 kv 数据。
++*/
++static int
++transfer(int fd, void *buffer, int length, int writing)
++{
++  char *p = buffer;
++  while(length > 0) {
++    int n = writing ? write(fd, p, length) : read(fd, p, length);
++    if(n <= 0)
++      return -1;
++    p += n;
++    length -= n;
++  }
++  return 0;
++}
++
++static void
++prefetch_worker(struct ai_session *session, int commands, int results)
++{
++  struct kv_entry kv[AI_KV_TOKENS];
++  struct ai_io io = {0};
++  char name[AI_STREAM_NAME_LEN];
++  int request;
++
++  close(session->state[1]);
++  ai_student_kv_name(name, session->worker);
++  session->state[1] = open(name, O_RDONLY); // 断开文件描述符并且自己重新打开
++  while(transfer(commands, &request, sizeof(request), 0) == 0) {
++    // transfer ( 管子，内存地址，字节数量，方向 )，如果 transfer 返回 0，说明成功读取了 request
++    int status = ai_student_kv_restore(session, request, kv, &io);
++    if(transfer(results, &status, sizeof(status), 1) < 0 || status < 0 ||
++       transfer(results, kv, sizeof(kv), 1) < 0)
++      break;
++  }
++  if(session->state[1] >= 0)
++    close(session->state[1]);
++  close(commands);
++  close(results);
++  exit(0);
++}
++
+ int
+ ai_student_prefetch_begin(struct ai_session *session)
++// first call to prefetch, must be called after ai_student_kv_begin and before any kv_store/kv_restore calls
+ {
+-  // TODO(LAB3-AI，选做)：建立固定小窗口的 KV 预取状态。
+-  // 推荐使用轻量辅助进程提前读取下一条记录，让数据进入共享 buffer cache。
+-  // 不允许扩大 NBUF，也不能跳过附加题二要求的真实恢复。
+-  (void)session;
+-  return -1;
++  int commands[2], results[2];
++  if(session->state[3] != 3 || session->state[2] != 0 || session->state[4] != 0)
++    return -1;
++  // KV 已经开始准备好读了，但是还没开始读，还没有开启自己的 prefetch 模式，那就开启一手
++  if(pipe(commands) < 0)
++    return -1;
++  if(pipe(results) < 0) {
++    close(commands[0]);
++    close(commands[1]);
++    return -1;
++  }
++  int pid = fork();
++  if(pid == 0) {
++    close(commands[1]);
++    close(results[0]);
++    prefetch_worker(session, commands[0], results[1]);
++  }
++  close(commands[0]);
++  close(results[1]);
++  if(pid < 0) {
++    close(commands[1]);
++    close(results[0]);
++    return -1;
++  }
++  session->state[4] = pid;
++  session->state[5] = commands[1];
++  session->state[6] = results[0];
++  session->state[7] = 0;
++  return 0;
+ }
+ 
+ int
+ ai_student_prefetch_next(struct ai_session *session, int request)
+ {
+-  // TODO(LAB3-AI，选做)：非阻塞地请求预取给定 request 的 KV 记录。
+-  (void)session;
+-  (void)request;
+-  return -1;
++  if(session->state[4] <= 0 || session->state[7] != 0 ||
++     request < 0 || request >= session->requests || request != session->state[2])
++     // state[4] 保存着“助手”的PID
++     // state[7] 保存着“助手”的状态，也就是实验报告图2中的助手的状态
++    return -1;
++  if(transfer(session->state[5], &request, sizeof(request), 1) < 0)
++  // transfer ( 管子，内存地址，字节数量，方向 )，如果 transfer 返回 0，说明成功读取了 request
++    return -1;
++  session->state[7] = 1;
++  return 0;
+ }
+ 
+ int
+ ai_student_prefetch_wait(struct ai_session *session, int request)
+ {
+-  // TODO(LAB3-AI，选做)：等待对应预取完成，且不得改变父 worker 的文件偏移。
+-  (void)session;
+-  (void)request;
+-  return -1;
++  int status;
++  if(session->state[4] <= 0 || session->state[7] != 1 ||
++     request != session->state[2])
++    return -1;
++  if(transfer(session->state[6], &status, sizeof(status), 0) < 0 || status < 0)
++    // status 相当于助手返回的状态，0 表示不赖，否则说明出错了 
++    return -1;
++  session->state[7] = 2;
++  return 0;
+ }
+ 
+ int
+ ai_student_prefetch_restore(struct ai_session *session, int request,
+                             struct kv_entry *kv, struct ai_io *io)
+ {
+-  // TODO(LAB3-AI，选做)：把已由辅助进程从磁盘读取的完整记录交给父 worker。
+-  // 这次恢复仍必须对应一次真实文件读取，并且只在完整交付后累计 KV 字节数。
+-  (void)session;
+-  (void)request;
+-  (void)kv;
+-  (void)io;
+-  return -1;
++  if(session->state[4] <= 0 || session->state[7] != 2 ||
++     request < 0 || request >= session->requests || request != session->state[2])
++    return -1;
++  if(transfer(session->state[6], kv, AI_KV_FILE_BYTES, 0) < 0)
++    return -1;
++  session->state[2]++;
++  session->state[7] = 0;
++  // 现在，可以继续调用 ai_student_prefetch_next 来请求下一个 kv 数据了
++  io->kv_read_bytes += AI_KV_FILE_BYTES;
++  return 0;
+ }
+ 
+ void
+ ai_student_prefetch_end(struct ai_session *session)
+ {
+-  // TODO(LAB3-AI，选做)：关闭管道、等待辅助进程并释放全部预取资源。
+-  (void)session;
++  if(session->state[4] > 0) {
++    close(session->state[5]);
++    close(session->state[6]);
++    wait(0);
++    session->state[4] = 0;
++  }
+ }

@@ -1,0 +1,173 @@
+diff --git a/Makefile b/Makefile
+index df87a2567be89de79f0ee6c869d78760c86ae915..6ee20646bfa61ea3c0abf49bb74c780c741d99bb 100644
+--- a/Makefile
++++ b/Makefile
+@@ -143,7 +143,10 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
+ UPROGS=\
+ 	$U/_cat\
+ 	$U/_echo\
++	$U/_sleep\
+ 	$U/_forktest\
++	$U/_pingpong\
++	$U/_find\
+ 	$U/_grep\
+ 	$U/_init\
+ 	$U/_kill\
+diff --git a/user/find.c b/user/find.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..21ad3656dc7c1d9eb2d5af22509de8df248dbc95
+--- /dev/null
++++ b/user/find.c
+@@ -0,0 +1,73 @@
++#include "kernel/types.h"
++#include "kernel/stat.h"
++#include "user/user.h"
++#include "kernel/fs.h"
++
++void
++find(char *path, char *target)
++{
++  char buf[512], *p, *name;
++  int fd;
++  struct dirent de;
++  struct stat st;
++
++  if((fd = open(path, 0)) < 0){
++    fprintf(2, "find: cannot open %s\n", path);
++    return;
++  }
++
++  if(fstat(fd, &st) < 0){
++    fprintf(2, "find: cannot stat %s\n", path);
++    close(fd);
++    return;
++  }
++
++  name = path + strlen(path);
++  while(name > path && *(name - 1) != '/')
++    name--;
++
++  if(strcmp(name, target) == 0)
++    printf("%s\n", path);
++
++  if(st.type != T_DIR){
++    close(fd);
++    return;
++  }
++
++  if(strlen(path) + 1 + DIRSIZ + 1 > sizeof buf){
++    fprintf(2, "find: path too long\n");
++    close(fd);
++    return;
++  }
++
++  strcpy(buf, path);
++  p = buf + strlen(buf);
++  *p++ = '/';
++
++  while(read(fd, &de, sizeof(de)) == sizeof(de)){
++    if(de.inum == 0)
++      continue;
++
++    if(strcmp(de.name, ".") == 0 || strcmp(de.name, "..") == 0)
++      continue;
++
++    memmove(p, de.name, DIRSIZ);
++    p[DIRSIZ] = 0;
++
++    find(buf, target);
++  }
++
++  close(fd);
++}
++
++int
++main(int argc, char *argv[])
++{
++  if(argc != 3){
++    fprintf(2, "usage: find path filename\n");
++    exit(1);
++  }
++
++  find(argv[1], argv[2]);
++  exit(0);
++}
+\ No newline at end of file
+diff --git a/user/pingpong.c b/user/pingpong.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..aac12a2237729232b9de3c323344b4798714e97a
+--- /dev/null
++++ b/user/pingpong.c
+@@ -0,0 +1,49 @@
++#include "kernel/types.h"
++#include "kernel/stat.h"
++#include "user/user.h"
++
++int
++main(int argc, char *argv[])
++{
++  int p2c[2];
++  int c2p[2];
++  char buf[1];
++
++  pipe(p2c);
++  pipe(c2p);
++  int parent_pid = getpid();
++  int pid = fork();
++
++  if(pid < 0){
++    fprintf(2, "fork failed\n");
++    exit(1);
++  }
++
++  if(pid == 0){
++    close(p2c[1]);
++    close(c2p[0]);
++
++    read(p2c[0], buf, 1);
++    printf("%d: received ping from pid %d\n", getpid(), parent_pid);
++
++    write(c2p[1], buf, 1);
++
++    close(p2c[0]);
++    close(c2p[1]);
++    exit(0);
++  } else {
++    close(p2c[0]);
++    close(c2p[1]);
++
++    write(p2c[1], "x", 1);
++
++    read(c2p[0], buf, 1);
++    printf("%d: received pong from pid %d\n", getpid(), pid);
++
++    close(p2c[1]);
++    close(c2p[0]);
++
++    wait(0);
++    exit(0);
++  }
++}
+\ No newline at end of file
+diff --git a/user/sleep.c b/user/sleep.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b031279496a27c97f15ac077b96781737e3a751
+--- /dev/null
++++ b/user/sleep.c
+@@ -0,0 +1,16 @@
++#include "kernel/types.h"
++#include "user/user.h"
++
++int
++main(int argc, char *argv[])
++{
++  if(argc != 2){
++    printf("Sleep needs one argument!\n");
++    exit(-1);
++  }
++
++  int ticks = atoi(argv[1]);
++  sleep(ticks);
++  printf("Sleep %d\n", ticks);
++  exit(0);
++}
