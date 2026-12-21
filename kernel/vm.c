@@ -312,7 +312,7 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   pte_t *pte;
   uint64 pa, i;
   uint flags;
-
+    // cow 部分的补充
   for(i = 0; i < sz; i += PGSIZE){
     if((pte = walk(old, i, 0)) == 0)
       panic("uvmcopy: pte should exist");
@@ -322,14 +322,14 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
     flags = PTE_FLAGS(*pte);
     // 仅对原本可写的页清除 PTE_W 并标记 PTE_COW，保持只读页的只读属性
     if(flags & PTE_W){
-      flags = (flags & ~PTE_W) | PTE_COW;
+      flags = (flags & ~PTE_W) | PTE_COW; //  和Lab2的附加题类似，修改标签
       *pte = PA2PTE(pa) | flags;
     }
     if(mappages(new, i, PGSIZE, pa, flags) != 0)
-      goto err;
+      goto err; // 子进程也映射到了同一个物理页里面
     kref_inc((void*)pa);
   }
-  sfence_vma();
+  sfence_vma(); // 刷新 TLB，避免父子进程在同一物理页上并发写入
   return 0;
 
  err:
@@ -340,6 +340,7 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 
 // 为发生写缺页或内核 copyout 写入的 COW 页分配独立可写物理页
 // 返回 0 表示成功，-1 表示非 COW 页、非法地址或内存耗尽
+// COW 页的缺页异常处理函数
 int
 cow_alloc(pagetable_t pagetable, uint64 va)
 {
@@ -358,6 +359,7 @@ cow_alloc(pagetable_t pagetable, uint64 va)
 
   pa = PTE2PA(*pte);
   flags = (PTE_FLAGS(*pte) & ~PTE_COW) | PTE_W;
+  //// 撕掉黄标签 + 恢复写权限
 
   // 若引用计数已降为 1，说明仅剩当前进程独占该页，直接恢复写权限即可
   if(kref_get((void*)pa) == 1){
@@ -365,7 +367,7 @@ cow_alloc(pagetable_t pagetable, uint64 va)
     sfence_vma();
     return 0;
   }
-
+  // 否则需要分配新的物理页并复制内容
   if((mem = kalloc()) == 0)
     return -1;
 
@@ -393,6 +395,8 @@ uvmclear(pagetable_t pagetable, uint64 va)
 // Copy from kernel to user.
 // Copy len bytes from src to virtual address dstva in a given page table.
 // Return 0 on success, -1 on error.
+// COW
+// 这个函数用于堵住“内核”助理的后门
 int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
@@ -404,6 +408,7 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     if(va0 >= MAXVA)
       return -1;
     pte = walk(pagetable, va0, 0);
+    // 这是一个可能可以绕过的方法，所有手动 work 来进行检查。
     if(pte == 0 || (*pte & PTE_V) == 0 || (*pte & PTE_U) == 0)
       return -1;
     // 内核写用户页不会触发硬件缺页异常，遇到 COW 页需主动触发按需复制
@@ -413,7 +418,7 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     } else if((*pte & PTE_W) == 0){
       return -1;
     }
-    pa0 = PTE2PA(*pte);
+    pa0 = PTE2PA(*pte);  // 用（可能刚换好的）新物理地址做 memmove
     n = PGSIZE - (dstva - va0);
     if(n > len)
       n = len;

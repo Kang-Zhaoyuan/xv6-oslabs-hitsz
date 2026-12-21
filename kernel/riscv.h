@@ -345,6 +345,7 @@ sfence_vma()
 #define PTE_X (1L << 3)
 #define PTE_U (1L << 4) // 1 -> user can access
 #define PTE_COW (1L << 8) // 写时复制(COW)标记位，占用 RISC-V PTE 软件保留位 RSW[0]
+// COW 新增加的一位，相当于“共享，待抄”
 
 // shift a physical address to the right place for a PTE.
 #define PA2PTE(pa) ((((uint64)pa) >> 12) << 10)

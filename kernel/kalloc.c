@@ -42,6 +42,7 @@ freerange(void *pa_start, void *pa_end)
   p = (char*)PGROUNDUP((uint64)pa_start);
   for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE){
     // 启动阶段先将引用计数置 1，使 kfree() 将其减为 0 并加入空闲链表
+    // cow 的补充操作
     kmem.refcnt[PA2IDX(p)] = 1;
     kfree(p);
   }
@@ -104,6 +105,7 @@ kref_inc(void *pa)
 
   acquire(&kmem.lock);
   if(kmem.refcnt[PA2IDX(pa)] < 1)
+  // refcnt 表示引用计数，这是一个信号量
     panic("kref_inc: refcnt");
   kmem.refcnt[PA2IDX(pa)]++;
   release(&kmem.lock);
