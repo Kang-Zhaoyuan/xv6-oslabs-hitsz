@@ -17,3 +17,7 @@ HITSZ operating systems lab archive (xv6-riscv and FUSE).
 - `util`, `syscall`, `lock`, `pgtbl`: `xv6-oslabs-hitsz`
 - `cow`, `mmap`: `xv6-labs-2020`
 - `fs`: `user-land-filesystem`
+
+## License
+
+Original contributions: [MITNC-1.0](./LICENSE) (source-available, not OSI open source). Upstream retains its own license (MIT for xv6, GPL-3.0 for `user-land-filesystem`).
