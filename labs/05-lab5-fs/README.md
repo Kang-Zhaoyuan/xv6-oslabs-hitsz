@@ -1,15 +1,10 @@
-# Lab 5 — `fs`
+# `fs`
 
-- 分支：[`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs)（`a916141`）
-- `base`：[`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base)（`86196a9`）
-- diff：[compare/fs-base...fs](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs) · [`commit.patch`](./commit.patch)
-- 结果：34/34, Bonus 通过
+- 分支：[`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs) (`a916141`)
+- `base`：[`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base) (`86196a9`)
+- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs) · [`commit.patch`](./commit.patch)
 
-## 内容
-
-`demo`、`newfs`；Bonus #1: 读写/截断/删除/重命名/硬链接/间接块；Bonus #2: CheckpointFS；Bonus #3: VectorFS；Bonus #4: MNIST 5 轮训练与重挂载 SHA256 校验。
-
-## 提交
+`demo`, `newfs`, 间接块, CheckpointFS, VectorFS, MNIST
 
 ```text
 a916141 docs(fs): unify terminology and shorten README header
@@ -21,8 +16,6 @@ a916141 docs(fs): unify terminology and shorten README header
 4a7e77c Extend Lab5 with persistent I/O, indirect blocks, CheckpointFS and VectorFS
 6bf3058 Implement Lab5 demo and demand-allocated EXT2-style filesystem
 ```
-
-## diff
 
 ```text
  .gitignore                              |  10 +
@@ -84,10 +77,4 @@ a916141 docs(fs): unify terminology and shorten README header
  scripts/test_edges.py                   |  80 ++++++
  scripts/test_model.py                   |  48 ++++
  58 files changed, 5170 insertions(+), 12 deletions(-)
-```
-
-## 测试
-
-```bash
-docker exec lab5-fs bash -lc 'cd /workspace/user-land-filesystem && make grade'
 ```
