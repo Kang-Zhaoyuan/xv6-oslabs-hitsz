@@ -1,10 +1,10 @@
 # `mmap`
 
-- 分支：[`mmap`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap) (`9e79562`)
-- `base`：[`mmap-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap-base) (`82bc3d5`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/mmap-base...mmap) · [`commit.patch`](./commit.patch)
+- Branch: [`mmap`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap) (`9e79562`)
+- `base`: [`mmap-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/mmap-base) (`82bc3d5`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/mmap-base...mmap) · [`commit.patch`](./commit.patch)
 
-`mmap` / `munmap`, VMA, 按需缺页, 脏页回写
+`mmap` / `munmap`, VMA, lazy page faults, dirty writeback
 
 ```text
 9e79562 docs: annotate xv6 mmap implementation

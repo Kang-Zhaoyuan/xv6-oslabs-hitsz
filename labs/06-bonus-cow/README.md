@@ -1,10 +1,10 @@
 # `cow`
 
-- 分支：[`cow`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/cow) (`b392a44`)
-- `base`：[`cow-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/cow-base) (`f7e8bfc`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/cow-base...cow) · [`commit.patch`](./commit.patch)
+- Branch: [`cow`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/cow) (`b392a44`)
+- `base`: [`cow-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/cow-base) (`f7e8bfc`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/cow-base...cow) · [`commit.patch`](./commit.patch)
 
-Copy-on-Write `fork`, 页引用计数, `PTE_COW`, `copyout`
+Copy-on-Write `fork`, page refcounts, `PTE_COW`, `copyout`
 
 ```text
 b392a44 docs: annotate xv6 copy-on-write implementation

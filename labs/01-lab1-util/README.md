@@ -1,8 +1,8 @@
 # `util`
 
-- 分支：[`util`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/util) (`8ffc225`)
-- `base`：[`util-26-fall`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/util-26-fall) (`5aeed89`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/util-26-fall...util) · [`commit.patch`](./commit.patch)
+- Branch: [`util`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/util) (`8ffc225`)
+- `base`: [`util-26-fall`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/util-26-fall) (`5aeed89`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/util-26-fall...util) · [`commit.patch`](./commit.patch)
 
 `sleep`, `pingpong`, `find`
 

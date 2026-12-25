@@ -1,10 +1,10 @@
 # `fs`
 
-- 分支：[`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs) (`a916141`)
-- `base`：[`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base) (`86196a9`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs) · [`commit.patch`](./commit.patch)
+- Branch: [`fs`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs) (`a916141`)
+- `base`: [`fs-base`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/fs-base) (`86196a9`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/fs-base...fs) · [`commit.patch`](./commit.patch)
 
-`demo`, `newfs`, 间接块, CheckpointFS, VectorFS, MNIST
+`demo`, `newfs`, indirect blocks, CheckpointFS, VectorFS, MNIST
 
 ```text
 a916141 docs(fs): unify terminology and shorten README header

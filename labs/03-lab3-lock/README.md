@@ -1,10 +1,10 @@
 # `lock`
 
-- 分支：[`lock`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/lock) (`5072a05`)
-- `base`：[`lock-26-fall-v2`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/lock-26-fall-v2) (`ce41e37`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/lock-26-fall-v2...lock) · [`commit.patch`](./commit.patch)
+- Branch: [`lock`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/lock) (`5072a05`)
+- `base`: [`lock-26-fall-v2`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/lock-26-fall-v2) (`ce41e37`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/lock-26-fall-v2...lock) · [`commit.patch`](./commit.patch)
 
-per-CPU `kalloc`, 分桶 `bio`, AI 模型缓存 / KV 持久化 / 多 worker / KV prefetch
+per-CPU `kalloc`, bucketed `bio`, AI model cache, KV persistence, multi-worker, KV prefetch
 
 ```text
 5072a05 docs: preserve Lab3 AI inference study annotations

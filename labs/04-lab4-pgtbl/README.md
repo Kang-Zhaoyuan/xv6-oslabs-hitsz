@@ -1,10 +1,10 @@
 # `pgtbl`
 
-- 分支：[`pgtbl`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/pgtbl) (`9134afe`)
-- `base`：[`pgtbl-26-fall`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/pgtbl-26-fall) (`6e312f7`)
-- diff：[compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/pgtbl-26-fall...pgtbl) · [`commit.patch`](./commit.patch)
+- Branch: [`pgtbl`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/pgtbl) (`9134afe`)
+- `base`: [`pgtbl-26-fall`](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/tree/pgtbl-26-fall) (`6e312f7`)
+- diff: [compare](https://github.com/Kang-Zhaoyuan/xv6-oslabs-hitsz/compare/pgtbl-26-fall...pgtbl) · [`commit.patch`](./commit.patch)
 
-`vmprint`, 每进程内核页表, `vmcopyin`
+`vmprint`, per-process kernel page tables, `vmcopyin`
 
 ```text
 9134afe save pgtbl progress
