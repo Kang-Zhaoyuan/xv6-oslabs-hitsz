@@ -20,4 +20,4 @@ HITSZ operating systems lab archive (xv6-riscv and FUSE).
 
 ## License
 
-Original contributions: [MITNC-1.0](./LICENSE) (source-available, not OSI open source). Upstream retains its own license (MIT for xv6, GPL-3.0 for `user-land-filesystem`).
+Original contributions: [MITNC-1.0](./LICENSE) (source-available, not OSI open source).
